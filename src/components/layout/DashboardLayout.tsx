@@ -1,0 +1,162 @@
+import React, { useState } from 'react';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { LogOut, Menu, X } from 'lucide-react';
+import { Logo } from '../ui/Logo';
+
+export interface SidebarNavItem {
+  label: string;
+  to: string;
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+  end?: boolean;
+}
+
+interface DashboardLayoutProps {
+  portalLabel: string;
+  pageTitle: string;
+  breadcrumb: string;
+  navItems: SidebarNavItem[];
+  userName: string;
+  userSubtitle: string;
+  headerAction?: React.ReactNode;
+  children: React.ReactNode;
+}
+
+export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
+  portalLabel,
+  pageTitle,
+  breadcrumb,
+  navItems,
+  userName,
+  userSubtitle,
+  headerAction,
+  children,
+}) => {
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const navigate = useNavigate();
+
+  const handleSignOut = () => {
+    navigate('/login');
+  };
+
+  const renderSidebarContent = () => (
+    <div className="flex flex-col h-full bg-[#0B1B3B] text-white">
+      <div className="h-16 px-5 flex items-center justify-between border-b border-white/10">
+        <Link to="/" onClick={() => setSidebarOpen(false)}>
+          <Logo variant="light" size="sm" />
+        </Link>
+        <button
+          type="button"
+          onClick={() => setSidebarOpen(false)}
+          className="lg:hidden p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-white/10"
+          aria-label="Close sidebar"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+
+      <div className="px-5 pt-5 pb-2">
+        <p className="text-xs font-medium text-slate-400">{portalLabel}</p>
+      </div>
+
+      <nav className="flex-1 px-3 space-y-1 overflow-y-auto" aria-label={`${portalLabel} navigation`}>
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              onClick={() => setSidebarOpen(false)}
+              className={({ isActive }) =>
+                `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+                  isActive
+                    ? 'bg-[#2563EB] text-white'
+                    : 'text-slate-300 hover:text-white hover:bg-white/10'
+                }`
+              }
+            >
+              <Icon className="w-4 h-4 shrink-0" strokeWidth={1.8} />
+              <span>{item.label}</span>
+            </NavLink>
+          );
+        })}
+      </nav>
+
+      <div className="p-4 border-t border-white/10">
+        <div className="flex items-center gap-3 mb-3 px-1">
+          <div className="w-9 h-9 rounded-lg bg-[#1E3A6E] text-[#93C5FD] flex items-center justify-center font-display text-sm font-semibold shrink-0">
+            {userName
+              .split(' ')
+              .map((part) => part[0])
+              .join('')
+              .slice(0, 2)
+              .toUpperCase()}
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-white truncate">{userName}</p>
+            <p className="text-xs text-slate-400 truncate">{userSubtitle}</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={handleSignOut}
+          className="w-full flex items-center justify-center gap-2 h-9 px-3 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+        >
+          <LogOut className="w-3.5 h-3.5" strokeWidth={1.8} />
+          <span>Sign Out</span>
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen flex bg-[#F4F7FB]">
+      {/* Desktop sidebar */}
+      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen">
+        {renderSidebarContent()}
+      </aside>
+
+      {/* Mobile drawer */}
+      {sidebarOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-[#071229]/60"
+            onClick={() => setSidebarOpen(false)}
+            aria-hidden="true"
+          />
+          <aside className="relative w-64 max-w-[80vw] h-full shadow-xl">
+            {renderSidebarContent()}
+          </aside>
+        </div>
+      )}
+
+      {/* Main viewport */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="sticky top-0 z-30 h-16 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#0B1B3B] hover:bg-slate-100 shrink-0"
+              aria-label="Open navigation menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <p className="text-xs text-slate-500 truncate">{breadcrumb}</p>
+              <h1 className="font-display text-base sm:text-lg font-semibold text-[#0B1B3B] truncate">
+                {pageTitle}
+              </h1>
+            </div>
+          </div>
+
+          {headerAction && <div className="shrink-0">{headerAction}</div>}
+        </header>
+
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+};

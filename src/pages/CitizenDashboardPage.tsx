@@ -1,0 +1,216 @@
+import React, { useMemo } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowRight, Plus } from 'lucide-react';
+import { useIssues } from '../context/IssuesContext';
+import { useUserLocation } from '../hooks/useUserLocation';
+import { CITIZEN_NAV_ITEMS } from '../data/navigation';
+import { IssueStatus } from '../types/civic';
+import { DashboardLayout } from '../components/layout/DashboardLayout';
+import { ButtonLink } from '../components/ui/Button';
+import { MetricCard } from '../components/issues/MetricCard';
+import { IssueCard } from '../components/issues/IssueCard';
+import { IssueMap } from '../components/issues/IssueMap';
+import { EmptyState } from '../components/ui/StateViews';
+
+export const CitizenDashboardPage: React.FC = () => {
+  const navigate = useNavigate();
+  const { issues, toggleUpvote, userName } = useIssues();
+  const { center: mapCenter, status: locationStatus } = useUserLocation();
+
+  const myIssues = useMemo(
+    () => issues.filter((issue) => issue.isMine),
+    [issues],
+  );
+
+  const nearbyIssues = useMemo(
+    () => issues.filter((issue) => !issue.isMine).slice(0, 3),
+    [issues],
+  );
+
+  const counts = useMemo(() => {
+    const pending = myIssues.filter((i) => i.status === IssueStatus.PENDING).length;
+    const inProgress = myIssues.filter((i) => i.status === IssueStatus.IN_PROGRESS).length;
+    const resolved = myIssues.filter((i) => i.status === IssueStatus.RESOLVED).length;
+    return {
+      total: myIssues.length,
+      pending,
+      inProgress,
+      resolved,
+    };
+  }, [myIssues]);
+
+  const displayName = userName || 'Citizen';
+
+  return (
+    <DashboardLayout
+      portalLabel="Citizen Portal"
+      breadcrumb="CivicLens / Citizen Portal"
+      pageTitle="Dashboard Overview"
+      navItems={CITIZEN_NAV_ITEMS}
+      userName={displayName}
+      userSubtitle="Citizen Profile"
+      headerAction={
+        <ButtonLink to="/citizen/report" variant="primary" size="md">
+          <Plus className="w-4 h-4" />
+          Report New Issue
+        </ButtonLink>
+      }
+    >
+      {/* Welcome section */}
+      <section className="bg-white border border-slate-200 rounded-xl p-6 sm:p-7 mb-6 flex flex-col md:flex-row md:items-center justify-between gap-5">
+        <div>
+          <p className="text-xs font-medium text-[#0891B2] mb-1">Welcome back</p>
+          <h2 className="font-display text-2xl font-bold text-[#0B1B3B] tracking-tight">
+            {userName ? `Hello, ${userName}` : 'CivicLens Citizen Portal'}
+          </h2>
+          <p className="mt-1.5 text-sm text-slate-600 max-w-xl leading-relaxed">
+            Submit local infrastructure problems, track resolution timelines, upvote nearby
+            reports, or reopen resolved issues if repairs remain incomplete.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <ButtonLink to="/citizen/report" variant="navy" size="md">
+            Report New Issue
+          </ButtonLink>
+          <ButtonLink to="/citizen/explore" variant="secondary" size="md">
+            Explore Issues
+          </ButtonLink>
+        </div>
+      </section>
+
+      {/* Summary metric cards */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 mb-8" aria-label="Complaint summary metrics">
+        <MetricCard
+          label="Total Reports"
+          value={counts.total}
+          helper={counts.total === 0 ? 'No reports submitted yet' : 'Your submitted issues'}
+          accent="navy"
+        />
+        <MetricCard
+          label="Pending"
+          value={counts.pending}
+          helper="Awaiting initial review"
+          accent="amber"
+        />
+        <MetricCard
+          label="In Progress"
+          value={counts.inProgress}
+          helper="Assigned to field crew"
+          accent="blue"
+        />
+        <MetricCard
+          label="Resolved"
+          value={counts.resolved}
+          helper="Completed with photo"
+          accent="emerald"
+        />
+      </section>
+
+      {/* Recent complaints */}
+      <section className="mb-10">
+        <div className="flex items-end justify-between gap-4 mb-5">
+          <div>
+            <h2 className="font-display text-lg font-semibold text-[#0B1B3B]">
+              Your Recent Complaints
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Reports you submit appear here immediately
+            </p>
+          </div>
+          {myIssues.length > 0 && (
+            <Link
+              to="/citizen/explore"
+              className="inline-flex items-center gap-1 text-sm font-medium text-[#2563EB] hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
+            >
+              View all
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          )}
+        </div>
+
+        {myIssues.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {myIssues.map((issue) => (
+              <IssueCard
+                key={issue.id}
+                issue={issue}
+                onToggleUpvote={toggleUpvote}
+                compact
+              />
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            title="No complaints submitted yet"
+            description="When you report a pothole, overflowing bin, damaged streetlight, drainage blockage, or water leak, it will show up here with live status updates."
+            actionLabel="Report Your First Issue"
+            onAction={() => navigate('/citizen/report')}
+          />
+        )}
+      </section>
+
+      {/* Neighborhood map */}
+      <section className="mb-10">
+        <div className="flex items-end justify-between gap-4 mb-4">
+          <div>
+            <h2 className="font-display text-lg font-semibold text-[#0B1B3B]">
+              Neighborhood Issue Map
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {locationStatus === 'granted'
+                ? 'Centered on your current browser location'
+                : 'Showing default area — allow location access to center near you'}
+            </p>
+          </div>
+          <Link
+            to="/citizen/explore"
+            className="inline-flex items-center gap-1 text-sm font-medium text-[#2563EB] hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
+          >
+            Full map &amp; filters
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+        <IssueMap
+          issues={issues}
+          center={mapCenter}
+          heightClass="h-[300px]"
+          fitBounds={issues.length > 0}
+          onIssueClick={(issueId) => navigate(`/issues/${issueId}`)}
+          emptyMessage="No issues reported in this area yet. Submit a report to drop the first pin."
+        />
+      </section>
+
+      {/* Nearby civic issues */}
+      <section>
+        <div className="flex items-end justify-between gap-4 mb-5">
+          <div>
+            <h2 className="font-display text-lg font-semibold text-[#0B1B3B]">
+              Nearby Civic Issues
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Community reports shared by other residents
+            </p>
+          </div>
+        </div>
+
+        {nearbyIssues.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {nearbyIssues.map((issue) => (
+              <IssueCard
+                key={issue.id}
+                issue={issue}
+                onToggleUpvote={toggleUpvote}
+              />
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            title="No community reports nearby"
+            description="Reports submitted by other residents will appear here once available."
+          />
+        )}
+      </section>
+    </DashboardLayout>
+  );
+};

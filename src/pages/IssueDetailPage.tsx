@@ -1,0 +1,497 @@
+import React, { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  ArrowUp,
+  Check,
+  Mail,
+  MapPin,
+  RotateCcw,
+} from 'lucide-react';
+import { useIssues } from '../context/IssuesContext';
+import { ADMIN_NAV_ITEMS, CITIZEN_NAV_ITEMS } from '../data/navigation';
+import { IssueStatus, UserRole } from '../types/civic';
+import { DashboardLayout } from '../components/layout/DashboardLayout';
+import { Card } from '../components/ui/Card';
+import { Button, ButtonLink } from '../components/ui/Button';
+import { SeverityIndicator, StatusBadge } from '../components/ui/Badges';
+import { IssueImage } from '../components/ui/IssueImage';
+import { IssueMap } from '../components/issues/IssueMap';
+import { ResolveIssueModal } from '../components/issues/ResolveIssueModal';
+import { ComplaintDraftModal } from '../components/issues/ComplaintDraftModal';
+import { EmptyState } from '../components/ui/StateViews';
+
+const TIMELINE_STEPS: Array<{ key: IssueStatus; title: string; subtitle: string }> = [
+  { key: IssueStatus.PENDING, title: 'Reported', subtitle: 'Logged & awaiting review' },
+  { key: IssueStatus.IN_PROGRESS, title: 'In Progress', subtitle: 'Department team assigned' },
+  { key: IssueStatus.RESOLVED, title: 'Resolved', subtitle: 'Verified with after photo' },
+];
+
+function getStepIndex(status: IssueStatus): number {
+  if (status === IssueStatus.RESOLVED) return 2;
+  if (status === IssueStatus.IN_PROGRESS) return 1;
+  return 0;
+}
+
+export const IssueDetailPage: React.FC = () => {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const {
+    getIssueById,
+    toggleUpvote,
+    updateIssueStatus,
+    reopenIssue,
+    activeRole,
+    userName: storedUserName,
+  } = useIssues();
+
+  const issue = id ? getIssueById(id) : undefined;
+
+  const [showResolveModal, setShowResolveModal] = useState(false);
+  const [showComplaintModal, setShowComplaintModal] = useState(false);
+  const [showReopenForm, setShowReopenForm] = useState(false);
+  const [reopenReason, setReopenReason] = useState('');
+  const [feedback, setFeedback] = useState<string>('');
+
+  const isAdmin = activeRole === UserRole.ADMIN;
+  const navItems = isAdmin ? ADMIN_NAV_ITEMS : CITIZEN_NAV_ITEMS;
+  const portalLabel = isAdmin ? 'Municipal Admin' : 'Citizen Portal';
+  const userName = isAdmin ? 'Administrator' : storedUserName || 'Citizen';
+  const userSubtitle = isAdmin ? 'Admin Console' : 'Citizen Profile';
+
+  if (!issue) {
+    return (
+      <DashboardLayout
+        portalLabel={portalLabel}
+        breadcrumb={`CivicLens / Issues / ${id || 'Unknown'}`}
+        pageTitle="Issue Not Found"
+        navItems={navItems}
+        userName={userName}
+        userSubtitle={userSubtitle}
+      >
+        <EmptyState
+          title="Issue record not found"
+          description="This complaint ID could not be located in the local issue store."
+          actionLabel="Back to Explore"
+          onAction={() => navigate('/citizen/explore')}
+        />
+      </DashboardLayout>
+    );
+  }
+
+  const currentStepIdx = getStepIndex(issue.status);
+
+  const handleStatusSelect = (nextStatus: IssueStatus) => {
+    setFeedback('');
+    if (nextStatus === issue.status) return;
+
+    if (nextStatus === IssueStatus.RESOLVED) {
+      setShowResolveModal(true);
+      return;
+    }
+
+    const result = updateIssueStatus(issue.id, nextStatus);
+    if (result.ok) {
+      setFeedback(`Status updated to ${nextStatus}.`);
+    } else if (result.error) {
+      setFeedback(result.error);
+    }
+  };
+
+  const handleConfirmResolution = (afterImageUrl: string, note: string) => {
+    const result = updateIssueStatus(issue.id, IssueStatus.RESOLVED, {
+      afterImageUrl,
+      note,
+    });
+    if (result.ok) {
+      setShowResolveModal(false);
+      setFeedback('Issue marked Resolved with after photo.');
+    }
+  };
+
+  const handleReopenSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    reopenIssue(issue.id, reopenReason);
+    setReopenReason('');
+    setShowReopenForm(false);
+    setFeedback('Issue reopened and returned to Pending review.');
+  };
+
+  return (
+    <DashboardLayout
+      portalLabel={portalLabel}
+      breadcrumb={`CivicLens / Issues / ${issue.id}`}
+      pageTitle={issue.title}
+      navItems={navItems}
+      userName={userName}
+      userSubtitle={userSubtitle}
+      headerAction={
+        <ButtonLink to={isAdmin ? '/admin' : '/citizen/explore'} variant="secondary" size="sm">
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Back
+        </ButtonLink>
+      }
+    >
+      <div className="space-y-6">
+        {/* Summary & Actions Header */}
+        <Card padding="md">
+          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
+            <div className="space-y-2.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                <span className="font-mono font-medium text-[#0B1B3B] tabular-nums">{issue.id}</span>
+                <span aria-hidden="true">·</span>
+                <span>{issue.category}</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-semibold text-[#0891B2]">{issue.department}</span>
+                <span aria-hidden="true">·</span>
+                <span>{issue.district}</span>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">Reported {issue.reportedDate}</span>
+                {(issue.reopenedCount ?? 0) > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-medium text-red-700 tabular-nums">
+                      Reopened {issue.reopenedCount}x
+                    </span>
+                  </>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <StatusBadge status={issue.status} />
+                <SeverityIndicator severity={issue.severity} />
+                <span className="text-xs text-slate-600">
+                  {issue.captureSource === 'camera' && issue.locationVerified
+                    ? `GPS verified capture${
+                        issue.gpsAccuracyMeters !== undefined
+                          ? ` (±${issue.gpsAccuracyMeters} m)`
+                          : ''
+                      }`
+                    : 'Location not verified (gallery upload)'}
+                </span>
+              </div>
+
+              {issue.severityReason && (
+                <p className="text-xs text-slate-600 bg-[#F8FAFC] border border-slate-200 rounded-lg px-3 py-2 max-w-2xl">
+                  <span className="font-semibold text-[#0B1B3B]">
+                    {issue.aiAnalyzed ? 'AI severity reason:' : 'Severity reason:'}
+                  </span>{' '}
+                  {issue.severityReason}
+                </p>
+              )}
+
+              <h2 className="font-display text-2xl font-bold text-[#0B1B3B] tracking-tight">
+                {issue.title}
+              </h2>
+
+              <p className="text-sm text-slate-600 leading-relaxed max-w-3xl">
+                {issue.description}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-slate-600">
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-[#2563EB]" strokeWidth={1.8} />
+                  {issue.location}
+                </span>
+                <span className="font-mono text-slate-500 tabular-nums">{issue.coordinates}</span>
+                <span className="text-slate-500">
+                  Captured {issue.capturedAt || issue.reportedDate}
+                </span>
+                <span className="text-slate-500">Reported by {issue.reportedBy}</span>
+              </div>
+            </div>
+
+            {/* Action buttons */}
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <Button
+                type="button"
+                variant={issue.upvotedByMe ? 'primary' : 'secondary'}
+                size="md"
+                onClick={() => toggleUpvote(issue.id)}
+                aria-pressed={Boolean(issue.upvotedByMe)}
+              >
+                <ArrowUp className="w-4 h-4" />
+                <span>I see this too</span>
+                <span className="font-mono tabular-nums ml-1">{issue.upvotes}</span>
+              </Button>
+
+              <Button
+                type="button"
+                variant="navy"
+                size="md"
+                onClick={() => setShowComplaintModal(true)}
+              >
+                <Mail className="w-4 h-4" />
+                <span>Generate Complaint</span>
+              </Button>
+
+              {issue.status === IssueStatus.RESOLVED && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="md"
+                  onClick={() => setShowReopenForm((prev) => !prev)}
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Reopen Issue</span>
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {showReopenForm && (
+            <form
+              onSubmit={handleReopenSubmit}
+              className="mt-5 pt-5 border-t border-slate-200 space-y-3 max-w-xl"
+            >
+              <label htmlFor="reopen-reason" className="block text-sm font-medium text-[#0B1B3B]">
+                Why should this resolved issue be reopened?
+              </label>
+              <textarea
+                id="reopen-reason"
+                rows={2}
+                value={reopenReason}
+                onChange={(e) => setReopenReason(e.target.value)}
+                placeholder="Explain what still requires repair..."
+                className="w-full p-3 rounded-lg border border-slate-300 text-sm text-[#0B1B3B] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+              />
+              <div className="flex items-center gap-2">
+                <Button type="submit" variant="navy" size="sm">
+                  Confirm Reopen
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowReopenForm(false)}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          )}
+
+          {/* Admin status change strip */}
+          <div className="mt-5 pt-5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold text-[#0B1B3B]">Admin Status Controls</p>
+              <p className="text-xs text-slate-500">
+                Marking an issue Resolved requires uploading an after photo.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
+              {[IssueStatus.PENDING, IssueStatus.IN_PROGRESS, IssueStatus.RESOLVED].map((status) => {
+                const active = issue.status === status;
+                return (
+                  <button
+                    key={status}
+                    type="button"
+                    onClick={() => handleStatusSelect(status)}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      active
+                        ? 'bg-white text-[#0B1B3B] shadow-sm'
+                        : 'text-slate-600 hover:text-[#0B1B3B]'
+                    }`}
+                  >
+                    {status}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {feedback && (
+            <p className="mt-3 text-xs font-medium text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg px-3 py-2">
+              {feedback}
+            </p>
+          )}
+        </Card>
+
+        {/* Timeline */}
+        <Card padding="md">
+          <div className="mb-5">
+            <h3 className="font-display text-base font-semibold text-[#0B1B3B]">
+              Resolution Timeline
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Reported &gt; In Progress &gt; Resolved
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+            {TIMELINE_STEPS.map((step, index) => {
+              const completed = index <= currentStepIdx;
+              const isCurrent = index === currentStepIdx;
+              return (
+                <div
+                  key={step.key}
+                  className={`rounded-lg border p-4 transition-colors ${
+                    completed
+                      ? isCurrent
+                        ? 'border-[#2563EB] bg-[#EFF6FF]'
+                        : 'border-emerald-200 bg-emerald-50/70'
+                      : 'border-slate-200 bg-[#F8FAFC]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="text-xs font-mono font-semibold text-slate-500 tabular-nums">
+                      0{index + 1}
+                    </span>
+                    {completed && (
+                      <span
+                        className={`w-5 h-5 rounded-full flex items-center justify-center text-white ${
+                          isCurrent && step.key !== IssueStatus.RESOLVED
+                            ? 'bg-[#2563EB]'
+                            : 'bg-[#16A34A]'
+                        }`}
+                      >
+                        <Check className="w-3 h-3" strokeWidth={2.5} />
+                      </span>
+                    )}
+                  </div>
+                  <p className="font-display text-sm font-semibold text-[#0B1B3B]">
+                    {step.title}
+                  </p>
+                  <p className="text-xs text-slate-600 mt-0.5">{step.subtitle}</p>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="border-t border-slate-100 pt-5 space-y-4">
+            <h4 className="text-xs font-semibold text-slate-500">Activity History</h4>
+            <ol className="space-y-3.5">
+              {issue.timeline.map((event) => (
+                <li key={event.id} className="flex items-start gap-3">
+                  <span
+                    className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${
+                      event.status === IssueStatus.RESOLVED
+                        ? 'bg-[#16A34A]'
+                        : event.status === IssueStatus.IN_PROGRESS
+                          ? 'bg-[#EAB308]'
+                          : 'bg-[#DC2626]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                      <span className="font-semibold text-[#0B1B3B]">{event.label}</span>
+                      <span className="text-xs text-slate-500">{event.actor}</span>
+                      <span className="text-xs text-slate-400 font-mono tabular-nums">
+                        {event.timestamp}
+                      </span>
+                    </div>
+                    {event.note && (
+                      <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">{event.note}</p>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </Card>
+
+        {/* Evidence Photos & Map */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <Card padding="md" className={issue.status === IssueStatus.RESOLVED && issue.afterImageUrl ? 'lg:col-span-7' : 'lg:col-span-6'}>
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <h3 className="font-display text-base font-semibold text-[#0B1B3B]">
+                {issue.status === IssueStatus.RESOLVED && issue.afterImageUrl
+                  ? 'Before & After Evidence'
+                  : 'Submitted Photo Evidence'}
+              </h3>
+              <Link
+                to="/citizen/explore"
+                className="text-xs font-medium text-[#2563EB] hover:text-[#1D4ED8]"
+              >
+                All issues
+              </Link>
+            </div>
+
+            {issue.status === IssueStatus.RESOLVED && issue.afterImageUrl ? (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <p className="text-xs font-medium text-slate-600 mb-2">Before (Reported)</p>
+                    <div className="relative aspect-[4/3] rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+                      <IssueImage
+                        src={issue.imageUrl}
+                        alt={`Before repair photo: ${issue.title}`}
+                        className="w-full h-full"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium text-emerald-800 mb-2">After (Resolved)</p>
+                    <div className="aspect-[4/3] rounded-lg overflow-hidden border border-emerald-300 bg-slate-100">
+                      <IssueImage
+                        src={issue.afterImageUrl}
+                        alt={`After repair photo: ${issue.title}`}
+                        className="w-full h-full"
+                      />
+                    </div>
+                  </div>
+                </div>
+                {issue.resolutionNote && (
+                  <p className="text-xs text-slate-600 bg-emerald-50 border border-emerald-200 rounded-lg px-3.5 py-2.5 leading-relaxed">
+                    <strong className="font-semibold text-emerald-900">Resolution note:</strong>{' '}
+                    {issue.resolutionNote}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="relative aspect-[4/3] rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+                <IssueImage
+                  src={issue.imageUrl}
+                  alt={issue.title}
+                  className="w-full h-full"
+                />
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/45 to-transparent px-3.5 py-2.5 text-[11px] font-mono text-white">
+                  {issue.captureSource === 'camera' && issue.locationVerified
+                    ? `${issue.capturedAt || issue.reportedDate} · ${issue.coordinates}${
+                        issue.gpsAccuracyMeters !== undefined
+                          ? ` (±${issue.gpsAccuracyMeters} m)`
+                          : ''
+                      }`
+                    : `Location not verified · ${issue.capturedAt || issue.reportedDate}`}
+                </div>
+              </div>
+            )}
+          </Card>
+
+          <Card padding="md" className={issue.status === IssueStatus.RESOLVED && issue.afterImageUrl ? 'lg:col-span-5' : 'lg:col-span-6'}>
+            <div className="mb-4">
+              <h3 className="font-display text-base font-semibold text-[#0B1B3B]">
+                Issue Location
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {issue.location} · <span className="font-mono tabular-nums">{issue.coordinates}</span>
+              </p>
+            </div>
+            <IssueMap
+              issues={[issue]}
+              center={[issue.lat, issue.lng]}
+              zoom={16}
+              heightClass="h-[290px]"
+            />
+          </Card>
+        </div>
+      </div>
+
+      {showResolveModal && (
+        <ResolveIssueModal
+          issue={issue}
+          onClose={() => setShowResolveModal(false)}
+          onConfirm={handleConfirmResolution}
+        />
+      )}
+
+      {showComplaintModal && (
+        <ComplaintDraftModal
+          issue={issue}
+          onClose={() => setShowComplaintModal(false)}
+        />
+      )}
+    </DashboardLayout>
+  );
+};
