@@ -36,9 +36,25 @@ const WORKFLOW_STEPS = [
 ];
 
 export const LandingPage: React.FC = () => {
-  const { issues, isAdmin } = useIssues();
+  const { issues, isAdmin, authReady, userId, syncError } = useIssues();
 
   const impactStats = useMemo(() => {
+    if (!userId && authReady) {
+      return [
+        { label: 'Issues tracked', value: '—', detail: 'Sign in to view live counts' },
+        { label: 'Resolved rate', value: '—', detail: 'Sign in to view live counts' },
+        { label: 'Open reports', value: '—', detail: 'Sign in to view live counts' },
+        { label: 'Active districts', value: '—', detail: 'Sign in to view live counts' },
+      ];
+    }
+    if (syncError && issues.length === 0) {
+      return [
+        { label: 'Issues tracked', value: '—', detail: 'Unable to load live counts' },
+        { label: 'Resolved rate', value: '—', detail: 'Unable to load live counts' },
+        { label: 'Open reports', value: '—', detail: 'Unable to load live counts' },
+        { label: 'Active districts', value: '—', detail: 'Unable to load live counts' },
+      ];
+    }
     const total = issues.length;
     const resolved = issues.filter((i) => i.status === IssueStatus.RESOLVED).length;
     const open = total - resolved;
@@ -67,7 +83,7 @@ export const LandingPage: React.FC = () => {
         detail: districts === 0 ? 'No districts reported yet' : 'Mapped with OpenStreetMap',
       },
     ];
-  }, [issues]);
+  }, [issues, authReady, userId, syncError]);
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F4F7FB]">

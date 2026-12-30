@@ -14,7 +14,7 @@ import { EmptyState, LoadingSkeleton } from '../components/ui/StateViews';
 
 export const CitizenDashboardPage: React.FC = () => {
   const navigate = useNavigate();
-  const { issues, isLoading, authReady, userId, continueAsGuest, toggleUpvote, userName } =
+  const { issues, isLoading, authReady, userId, syncError, continueAsGuest, toggleUpvote, userName } =
     useIssues();
   const { center: mapCenter, status: locationStatus, retry: retryLocation } = useUserLocation();
 
@@ -148,6 +148,18 @@ export const CitizenDashboardPage: React.FC = () => {
 
         {isLoading && issues.length === 0 ? (
           <LoadingSkeleton rows={4} />
+        ) : !userId && authReady ? (
+          <EmptyState
+            title="Sign in to view your reports"
+            description="Continue as a guest citizen or sign in with your account to sync live reports across devices."
+            actionLabel="Continue as Guest"
+            onAction={() => void continueAsGuest()}
+          />
+        ) : syncError && issues.length === 0 ? (
+          <EmptyState
+            title="Unable to load live reports"
+            description="Check the error banner above and tap Retry once Cloud Firestore is reachable."
+          />
         ) : myIssues.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {myIssues.map((issue) => (

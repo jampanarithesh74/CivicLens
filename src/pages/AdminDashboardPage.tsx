@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Mail, RefreshCw, RotateCcw, Settings2, Trash2 } from 'lucide-react';
+import { CheckCircle2, Loader2, Mail, Play, RefreshCw, RotateCcw, Settings2, Trash2 } from 'lucide-react';
 import { useIssues } from '../context/IssuesContext';
 import { useUserLocation } from '../hooks/useUserLocation';
 import {
@@ -74,7 +74,13 @@ export const AdminDashboardPage: React.FC = () => {
 
   const [resolvingIssue, setResolvingIssue] = useState<Issue | null>(null);
   const [draftingIssue, setDraftingIssue] = useState<Issue | null>(null);
-  const [adminFeedback, setAdminFeedback] = useState<string>('');
+  const [updatingIssueId, setUpdatingIssueId] = useState<string | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [clearingAll, setClearingAll] = useState(false);
+  const [adminFeedback, setAdminFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   const departmentOptions = useMemo(() => {
     const names = new Set<string>(getAllKnownDepartments(departmentMapping));
@@ -128,44 +134,77 @@ export const AdminDashboardPage: React.FC = () => {
   }, [issues, statusTab, departmentFilter]);
 
   const handleStatusChange = async (issue: Issue, nextStatus: IssueStatus) => {
-    setAdminFeedback('');
-    if (nextStatus === issue.status) return;
+    setAdminFeedback(null);
+    if (updatingIssueId === issue.id || nextStatus === issue.status) return;
 
     if (nextStatus === IssueStatus.RESOLVED) {
       setResolvingIssue(issue);
       return;
     }
 
-    const result = await updateIssueStatus(issue.id, nextStatus);
-    if (result.ok) {
-      setAdminFeedback(`${issue.id} updated to ${nextStatus}.`);
-    } else if (result.error) {
-      setAdminFeedback(result.error);
+    setUpdatingIssueId(issue.id);
+    try {
+      const result = await updateIssueStatus(issue.id, nextStatus);
+      if (result.ok) {
+        setAdminFeedback({ type: 'success', message: `${issue.id} updated to ${nextStatus}.` });
+      } else if (result.error) {
+        setAdminFeedback({ type: 'error', message: result.error });
+      }
+    } finally {
+      setUpdatingIssueId(null);
     }
   };
 
   const handleConfirmResolution = async (afterImageUrl: string, note: string) => {
     if (!resolvingIssue) return { ok: false, error: 'No issue selected.' };
     const targetId = resolvingIssue.id;
-    const result = await updateIssueStatus(targetId, IssueStatus.RESOLVED, {
-      afterImageUrl,
-      note,
-    });
-    if (result.ok) {
-      setAdminFeedback(`${targetId} marked Resolved with after photo.`);
-      setResolvingIssue(null);
+    setUpdatingIssueId(targetId);
+    try {
+      const result = await updateIssueStatus(targetId, IssueStatus.RESOLVED, {
+        afterImageUrl,
+        note,
+      });
+      if (result.ok) {
+        setAdminFeedback({
+          type: 'success',
+          message: `${targetId} marked Resolved with after photo.`,
+        });
+        setResolvingIssue(null);
+      }
+      return result;
+    } finally {
+      setUpdatingIssueId(null);
     }
-    return result;
   };
 
   const handleDepartmentChange = async (issue: Issue, nextDepartment: string) => {
-    setAdminFeedback('');
-    if (nextDepartment === issue.department) return;
-    const result = await updateIssueDepartment(issue.id, nextDepartment);
-    if (result.ok) {
-      setAdminFeedback(`${issue.id} reassigned to ${nextDepartment}.`);
-    } else if (result.error) {
-      setAdminFeedback(result.error);
+    setAdminFeedback(null);
+    if (updatingIssueId === issue.id || nextDepartment === issue.department) return;
+    setUpdatingIssueId(issue.id);
+    try {
+      const result = await updateIssueDepartment(issue.id, nextDepartment);
+      if (result.ok) {
+        setAdminFeedback({
+          type: 'success',
+          message: `${issue.id} reassigned to ${nextDepartment}.`,
+        });
+      } else if (result.error) {
+        setAdminFeedback({ type: 'error', message: result.error });
+      }
+    } finally {
+      setUpdatingIssueId(null);
+    }
+  };
+
+  const handleClearAllConfirm = async () => {
+    if (clearingAll) return;
+    setClearingAll(true);
+    setAdminFeedback(null);
+    try {
+      await clearAllIssues();
+      setConfirmClearAll(false);
+    } finally {
+      setClearingAll(false);
     }
   };
 
@@ -189,20 +228,38 @@ export const AdminDashboardPage: React.FC = () => {
             <Settings2 className="w-3.5 h-3.5" />
             Routing Rules
           </Button>
-          {issues.length > 0 && (
+          {issues.length > 0 && !confirmClearAll && (
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => {
-                setAdminFeedback('');
-                void clearAllIssues();
-              }}
+              onClick={() => setConfirmClearAll(true)}
               className="flex-1 sm:flex-none"
             >
               <Trash2 className="w-3.5 h-3.5" />
               Clear All
             </Button>
+          )}
+          {issues.length > 0 && confirmClearAll && (
+            <div className="flex items-center gap-1.5 flex-1 sm:flex-none">
+              <button
+                type="button"
+                disabled={clearingAll}
+                onClick={() => void handleClearAllConfirm()}
+                className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-lg text-xs font-medium text-red-700 border border-red-300 bg-red-50 hover:bg-red-100 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              >
+                {clearingAll ? 'Clearing...' : 'Confirm Clear All'}
+              </button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={clearingAll}
+                onClick={() => setConfirmClearAll(false)}
+              >
+                Cancel
+              </Button>
+            </div>
           )}
           <ButtonLink to="/citizen/explore" variant="secondary" size="sm" className="hidden sm:inline-flex">
             Public Feed
@@ -212,10 +269,14 @@ export const AdminDashboardPage: React.FC = () => {
     >
       {adminFeedback && (
         <div
-          role="status"
-          className="mb-6 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-4 py-3 text-sm text-[#0B1B3B]"
+          role={adminFeedback.type === 'error' ? 'alert' : 'status'}
+          className={`mb-6 rounded-lg border px-4 py-3 text-sm ${
+            adminFeedback.type === 'error'
+              ? 'border-red-200 bg-red-50 text-red-900'
+              : 'border-[#BFDBFE] bg-[#EFF6FF] text-[#0B1B3B]'
+          }`}
         >
-          {adminFeedback}
+          {adminFeedback.message}
         </div>
       )}
 
@@ -495,6 +556,34 @@ export const AdminDashboardPage: React.FC = () => {
                     </div>
 
                     <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
+                      {issue.status === IssueStatus.PENDING && (
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="md"
+                          fullWidth
+                          disabled={updatingIssueId === issue.id}
+                          onClick={() => void handleStatusChange(issue, IssueStatus.IN_PROGRESS)}
+                        >
+                          {updatingIssueId === issue.id ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Play className="w-4 h-4" />
+                          )}
+                          Start Progress
+                        </Button>
+                      )}
+                      {issue.status === IssueStatus.IN_PROGRESS && (
+                        <button
+                          type="button"
+                          disabled={updatingIssueId === issue.id}
+                          onClick={() => setResolvingIssue(issue)}
+                          className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-lg text-sm font-medium bg-emerald-600 text-white hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          Mark Resolved
+                        </button>
+                      )}
                       <div>
                         <label
                           htmlFor={`mobile-dept-${issue.id}`}
@@ -505,8 +594,9 @@ export const AdminDashboardPage: React.FC = () => {
                         <select
                           id={`mobile-dept-${issue.id}`}
                           value={issue.department}
+                          disabled={updatingIssueId === issue.id}
                           onChange={(e) => void handleDepartmentChange(issue, e.target.value)}
-                          className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm font-medium text-[#0B1B3B] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                          className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm font-medium text-[#0B1B3B] focus:outline-none focus:ring-2 focus:ring-[#2563EB] disabled:opacity-60"
                         >
                           {departmentOptions
                             .filter((d) => d !== 'All')
@@ -522,15 +612,16 @@ export const AdminDashboardPage: React.FC = () => {
                           htmlFor={`mobile-status-${issue.id}`}
                           className="block text-[11px] font-medium text-slate-500 mb-1"
                         >
-                          Update Status
+                          Change Status
                         </label>
                         <select
                           id={`mobile-status-${issue.id}`}
                           value={issue.status}
+                          disabled={updatingIssueId === issue.id}
                           onChange={(e) =>
                             void handleStatusChange(issue, e.target.value as IssueStatus)
                           }
-                          className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm font-medium text-[#0B1B3B] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                          className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm font-medium text-[#0B1B3B] focus:outline-none focus:ring-2 focus:ring-[#2563EB] disabled:opacity-60"
                         >
                           <option value={IssueStatus.PENDING}>Pending</option>
                           <option value={IssueStatus.IN_PROGRESS}>In Progress</option>
@@ -623,21 +714,52 @@ export const AdminDashboardPage: React.FC = () => {
                           <StatusBadge status={issue.status} />
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
-                          <label htmlFor={`status-${issue.id}`} className="sr-only">
-                            Update status for {issue.id}
-                          </label>
-                          <select
-                            id={`status-${issue.id}`}
-                            value={issue.status}
-                            onChange={(e) =>
-                              handleStatusChange(issue, e.target.value as IssueStatus)
-                            }
-                            className="h-9 px-2.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-[#0B1B3B] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-                          >
-                            <option value={IssueStatus.PENDING}>Pending</option>
-                            <option value={IssueStatus.IN_PROGRESS}>In Progress</option>
-                            <option value={IssueStatus.RESOLVED}>Resolved (after photo)</option>
-                          </select>
+                          <div className="flex items-center gap-2">
+                            {issue.status === IssueStatus.PENDING && (
+                              <Button
+                                type="button"
+                                variant="primary"
+                                size="sm"
+                                disabled={updatingIssueId === issue.id}
+                                onClick={() => void handleStatusChange(issue, IssueStatus.IN_PROGRESS)}
+                                className="h-9 px-3 text-xs whitespace-nowrap"
+                              >
+                                {updatingIssueId === issue.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Play className="w-3.5 h-3.5" />
+                                )}
+                                Start Progress
+                              </Button>
+                            )}
+                            {issue.status === IssueStatus.IN_PROGRESS && (
+                              <button
+                                type="button"
+                                disabled={updatingIssueId === issue.id}
+                                onClick={() => setResolvingIssue(issue)}
+                                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 rounded-lg text-xs font-medium bg-emerald-600 text-white hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Mark Resolved
+                              </button>
+                            )}
+                            <label htmlFor={`status-${issue.id}`} className="sr-only">
+                              Update status for {issue.id}
+                            </label>
+                            <select
+                              id={`status-${issue.id}`}
+                              value={issue.status}
+                              disabled={updatingIssueId === issue.id}
+                              onChange={(e) =>
+                                void handleStatusChange(issue, e.target.value as IssueStatus)
+                              }
+                              className="h-9 px-2 rounded-md border border-slate-300 bg-white text-xs font-medium text-[#0B1B3B] focus:outline-none focus:ring-2 focus:ring-[#2563EB] disabled:opacity-60"
+                            >
+                              <option value={IssueStatus.PENDING}>Pending</option>
+                              <option value={IssueStatus.IN_PROGRESS}>In Progress</option>
+                              <option value={IssueStatus.RESOLVED}>Resolved (after photo)</option>
+                            </select>
+                          </div>
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
                           <button

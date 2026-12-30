@@ -15,7 +15,7 @@ const ALL = 'All';
 
 export const ExploreIssuesPage: React.FC = () => {
   const navigate = useNavigate();
-  const { issues, isLoading, authReady, userId, continueAsGuest, toggleUpvote, userName } =
+  const { issues, isLoading, authReady, userId, syncError, continueAsGuest, toggleUpvote, userName } =
     useIssues();
   const { center: mapCenter, status: locationStatus, retry: retryLocation } = useUserLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -232,6 +232,18 @@ export const ExploreIssuesPage: React.FC = () => {
       {/* Results grid or contextual empty state */}
       {isLoading && issues.length === 0 ? (
         <LoadingSkeleton rows={6} />
+      ) : !userId && authReady ? (
+        <EmptyState
+          title="Sign in to view community reports"
+          description="Continue as a guest citizen or sign in with your account to load live reports from Cloud Firestore."
+          actionLabel="Continue as Guest"
+          onAction={() => void continueAsGuest()}
+        />
+      ) : syncError && issues.length === 0 ? (
+        <EmptyState
+          title="Unable to load live reports"
+          description="Check the error banner above and tap Retry once Cloud Firestore is reachable."
+        />
       ) : issues.length === 0 ? (
         <EmptyState
           title="No issues reported yet"

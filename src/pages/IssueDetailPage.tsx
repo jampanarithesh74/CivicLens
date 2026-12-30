@@ -1,17 +1,22 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { doc, onSnapshot, type Timestamp } from 'firebase/firestore';
 import {
   ArrowLeft,
   ArrowUp,
   Check,
+  CheckCircle2,
+  Loader2,
   Mail,
   MapPin,
+  Play,
   RotateCcw,
 } from 'lucide-react';
 import { useIssues } from '../context/IssuesContext';
-import { getAllKnownDepartments } from '../config/departments';
+import { DEFAULT_MUNICIPAL_CORPORATION, getAllKnownDepartments, resolveDepartment } from '../config/departments';
+import { buildFirestoreErrorInfo, getDb, OperationType } from '../lib/firebase';
 import { ADMIN_NAV_ITEMS, CITIZEN_NAV_ITEMS } from '../data/navigation';
-import { IssueStatus } from '../types/civic';
+import { Issue, IssueStatus } from '../types/civic';
 import { DashboardLayout } from '../components/layout/DashboardLayout';
 import { Card } from '../components/ui/Card';
 import { Button, ButtonLink } from '../components/ui/Button';
@@ -21,6 +26,8 @@ import { IssueMap } from '../components/issues/IssueMap';
 import { ResolveIssueModal } from '../components/issues/ResolveIssueModal';
 import { ComplaintDraftModal } from '../components/issues/ComplaintDraftModal';
 import { EmptyState, LoadingSkeleton } from '../components/ui/StateViews';
+
+const VALID_ISSUE_ID_PATTERN = /^[a-zA-Z0-9_-]{3,64}$/;
 
 const TIMELINE_STEPS: Array<{ key: IssueStatus; title: string; subtitle: string }> = [
   { key: IssueStatus.PENDING, title: 'Reported', subtitle: 'Logged & awaiting review' },
@@ -40,6 +47,11 @@ export const IssueDetailPage: React.FC = () => {
   const {
     getIssueById,
     isLoading,
+    authReady,
+    userId,
+    adminCheckDone,
+    syncError,
+    continueAsGuest,
     toggleUpvote,
     updateIssueStatus,
     updateIssueDepartment,
@@ -49,19 +61,102 @@ export const IssueDetailPage: React.FC = () => {
     userName: storedUserName,
   } = useIssues();
 
-  const issue = id ? getIssueById(id) : undefined;
+  const listIssue = id ? getIssueById(id) : undefined;
+  const [liveIssueDoc, setLiveIssueDoc] = useState<Issue | null>(null);
+  const [liveDocLoading, setLiveDocLoading] = useState<boolean>(false);
+  const [liveDocError, setLiveDocError] = useState<string | null>(null);
+  const [liveDocUpvoted, setLiveDocUpvoted] = useState<boolean | null>(null);
+
+  // Real-time document listener so direct links, refreshes, and issues beyond
+  // the 150-item feed query stay live across devices.
+  useEffect(() => {
+    const firestoreDb = getDb();
+    if (!authReady || !userId || !firestoreDb || !id || !VALID_ISSUE_ID_PATTERN.test(id)) {
+      setLiveIssueDoc(null);
+      setLiveDocLoading(false);
+      setLiveDocError(null);
+      return;
+    }
+
+    setLiveDocLoading(true);
+    setLiveDocError(null);
+    const unsub = onSnapshot(
+      doc(firestoreDb, 'issues', id),
+      (snap) => {
+        if (!snap.exists()) {
+          setLiveIssueDoc(null);
+          setLiveDocLoading(false);
+          return;
+        }
+        const data = snap.data() as Issue & { createdAt?: Timestamp | null; beforePhotoUrl?: string };
+        setLiveIssueDoc({
+          ...data,
+          id: data.id || snap.id,
+          department:
+            data.department || resolveDepartment(data.category, DEFAULT_MUNICIPAL_CORPORATION),
+          imageUrl: data.beforePhotoUrl || '',
+          afterImageUrl: undefined,
+          createdAtMs: data.createdAt?.toMillis?.() ?? undefined,
+          isMine: Boolean(userId && data.reportedByUid === userId),
+          timeline: Array.isArray(data.timeline) ? data.timeline : [],
+        });
+        setLiveDocLoading(false);
+      },
+      (error) => {
+        const info = buildFirestoreErrorInfo(error, OperationType.GET, `issues/${id}`);
+        console.error('Firestore Error:', JSON.stringify(info));
+        setLiveDocError('Could not load this issue from Cloud Firestore.');
+        setLiveDocLoading(false);
+      },
+    );
+
+    return unsub;
+  }, [authReady, userId, id]);
+
+  // Only needed when the issue is not already in the real-time feed list
+  useEffect(() => {
+    const firestoreDb = getDb();
+    if (!authReady || !userId || !firestoreDb || !id || listIssue || !VALID_ISSUE_ID_PATTERN.test(id)) {
+      setLiveDocUpvoted(null);
+      return;
+    }
+
+    return onSnapshot(
+      doc(firestoreDb, 'users', userId, 'upvotes', id),
+      (snap) => {
+        setLiveDocUpvoted(snap.exists());
+      },
+      () => {
+        setLiveDocUpvoted(null);
+      },
+    );
+  }, [authReady, userId, id, listIssue]);
+
+  const issue = liveIssueDoc
+    ? {
+        ...liveIssueDoc,
+        imageUrl: listIssue?.imageUrl || liveIssueDoc.imageUrl,
+        afterImageUrl: listIssue?.afterImageUrl || liveIssueDoc.afterImageUrl,
+        upvotedByMe: listIssue ? listIssue.upvotedByMe : Boolean(liveDocUpvoted),
+      }
+    : listIssue;
 
   const [showResolveModal, setShowResolveModal] = useState(false);
   const [showComplaintModal, setShowComplaintModal] = useState(false);
   const [showReopenForm, setShowReopenForm] = useState(false);
   const [reopenReason, setReopenReason] = useState('');
   const [reopenSubmitting, setReopenSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string>('');
+  const [statusUpdating, setStatusUpdating] = useState(false);
+  const [deptUpdating, setDeptUpdating] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
+    null,
+  );
 
-  const navItems = isAdmin ? ADMIN_NAV_ITEMS : CITIZEN_NAV_ITEMS;
-  const portalLabel = isAdmin ? 'Municipal Admin' : 'Citizen Portal';
-  const userName = isAdmin ? storedUserName || 'Administrator' : storedUserName || 'Citizen';
-  const userSubtitle = isAdmin ? 'Admin Console' : 'Citizen Profile';
+  const showAdminControls = Boolean(userId && adminCheckDone && isAdmin);
+  const navItems = showAdminControls ? ADMIN_NAV_ITEMS : CITIZEN_NAV_ITEMS;
+  const portalLabel = showAdminControls ? 'Municipal Admin' : 'Citizen Portal';
+  const userName = showAdminControls ? storedUserName || 'Administrator' : storedUserName || 'Citizen';
+  const userSubtitle = showAdminControls ? 'Admin Console' : 'Citizen Profile';
   const departmentOptions = Array.from(
     new Set([
       ...getAllKnownDepartments(departmentMapping),
@@ -69,7 +164,7 @@ export const IssueDetailPage: React.FC = () => {
     ]),
   );
 
-  if (isLoading && !issue) {
+  if ((isLoading || liveDocLoading) && !issue) {
     return (
       <DashboardLayout
         portalLabel={portalLabel}
@@ -84,19 +179,53 @@ export const IssueDetailPage: React.FC = () => {
     );
   }
 
+  if (!userId && authReady && !issue) {
+    return (
+      <DashboardLayout
+        portalLabel={portalLabel}
+        breadcrumb={`CivicLens / Issues / ${id || 'Details'}`}
+        pageTitle="Sign In to View Issue"
+        navItems={navItems}
+        userName={userName}
+        userSubtitle={userSubtitle}
+      >
+        <Card padding="md" className="max-w-lg mx-auto text-center space-y-4">
+          <h2 className="font-display text-lg font-semibold text-[#0B1B3B]">
+            Sign in required to load live issue details
+          </h2>
+          <p className="text-sm text-slate-600">
+            Continue as a guest citizen or sign in with your account to view this report from Cloud Firestore.
+          </p>
+          <div className="flex flex-col sm:flex-row justify-center gap-2.5">
+            <Button type="button" variant="primary" size="md" onClick={() => void continueAsGuest()}>
+              Continue as Guest
+            </Button>
+            <ButtonLink to="/login" variant="secondary" size="md">
+              Sign In
+            </ButtonLink>
+          </div>
+        </Card>
+      </DashboardLayout>
+    );
+  }
+
   if (!issue) {
     return (
       <DashboardLayout
         portalLabel={portalLabel}
         breadcrumb={`CivicLens / Issues / ${id || 'Unknown'}`}
-        pageTitle="Issue Not Found"
+        pageTitle={liveDocError || syncError ? 'Could Not Load Issue' : 'Issue Not Found'}
         navItems={navItems}
         userName={userName}
         userSubtitle={userSubtitle}
       >
         <EmptyState
-          title="Issue record not found"
-          description="This complaint ID could not be located in Cloud Firestore."
+          title={liveDocError || syncError ? 'Unable to load issue record' : 'Issue record not found'}
+          description={
+            liveDocError ||
+            syncError ||
+            'This complaint ID could not be located in Cloud Firestore.'
+          }
           actionLabel="Back to Explore"
           onAction={() => navigate('/citizen/explore')}
         />
@@ -107,47 +236,57 @@ export const IssueDetailPage: React.FC = () => {
   const currentStepIdx = getStepIndex(issue.status);
 
   const handleStatusSelect = async (nextStatus: IssueStatus) => {
-    setFeedback('');
-    if (nextStatus === issue.status) return;
+    setFeedback(null);
+    if (statusUpdating || nextStatus === issue.status) return;
 
     if (nextStatus === IssueStatus.RESOLVED) {
       setShowResolveModal(true);
       return;
     }
 
-    const result = await updateIssueStatus(issue.id, nextStatus);
-    if (result.ok) {
-      setFeedback(`Status updated to ${nextStatus}.`);
-    } else if (result.error) {
-      setFeedback(result.error);
+    setStatusUpdating(true);
+    try {
+      const result = await updateIssueStatus(issue.id, nextStatus);
+      if (result.ok) {
+        setFeedback({ type: 'success', message: `Status updated to ${nextStatus}.` });
+      } else if (result.error) {
+        setFeedback({ type: 'error', message: result.error });
+      }
+    } finally {
+      setStatusUpdating(false);
     }
   };
 
   const handleConfirmResolution = async (afterImageUrl: string, note: string) => {
-    const result = await updateIssueStatus(issue.id, IssueStatus.RESOLVED, {
-      afterImageUrl,
-      note,
-    });
-    if (result.ok) {
-      setShowResolveModal(false);
-      setFeedback('Issue marked Resolved with after photo.');
+    setStatusUpdating(true);
+    try {
+      const result = await updateIssueStatus(issue.id, IssueStatus.RESOLVED, {
+        afterImageUrl,
+        note,
+      });
+      if (result.ok) {
+        setShowResolveModal(false);
+        setFeedback({ type: 'success', message: 'Issue marked Resolved with after photo.' });
+      }
+      return result;
+    } finally {
+      setStatusUpdating(false);
     }
-    return result;
   };
 
   const handleReopenSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (reopenSubmitting) return;
-    setFeedback('');
+    setFeedback(null);
     setReopenSubmitting(true);
     try {
       const result = await reopenIssue(issue.id, reopenReason);
       if (result.ok) {
         setReopenReason('');
         setShowReopenForm(false);
-        setFeedback('Issue reopened and returned to Pending review.');
+        setFeedback({ type: 'success', message: 'Issue reopened and returned to Pending review.' });
       } else if (result.error) {
-        setFeedback(result.error);
+        setFeedback({ type: 'error', message: result.error });
       }
     } finally {
       setReopenSubmitting(false);
@@ -155,12 +294,18 @@ export const IssueDetailPage: React.FC = () => {
   };
 
   const handleDepartmentChange = async (nextDepartment: string) => {
-    setFeedback('');
-    const result = await updateIssueDepartment(issue.id, nextDepartment);
-    if (result.ok) {
-      setFeedback(`Department updated to ${nextDepartment}.`);
-    } else if (result.error) {
-      setFeedback(result.error);
+    if (deptUpdating) return;
+    setFeedback(null);
+    setDeptUpdating(true);
+    try {
+      const result = await updateIssueDepartment(issue.id, nextDepartment);
+      if (result.ok) {
+        setFeedback({ type: 'success', message: `Department updated to ${nextDepartment}.` });
+      } else if (result.error) {
+        setFeedback({ type: 'error', message: result.error });
+      }
+    } finally {
+      setDeptUpdating(false);
     }
   };
 
@@ -173,7 +318,7 @@ export const IssueDetailPage: React.FC = () => {
       userName={userName}
       userSubtitle={userSubtitle}
       headerAction={
-        <ButtonLink to={isAdmin ? '/admin' : '/citizen/explore'} variant="secondary" size="sm" className="w-full sm:w-auto">
+        <ButtonLink to={showAdminControls ? '/admin' : '/citizen/explore'} variant="secondary" size="sm" className="w-full sm:w-auto">
           <ArrowLeft className="w-3.5 h-3.5" />
           Back
         </ButtonLink>
@@ -324,33 +469,64 @@ export const IssueDetailPage: React.FC = () => {
           )}
 
           {/* Admin status & department change strip — strictly hidden from citizens */}
-          {isAdmin && (
+          {showAdminControls && (
             <div className="mt-5 pt-5 border-t border-slate-100 flex flex-col gap-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <p className="text-xs font-semibold text-[#0B1B3B]">Admin Status Controls</p>
                   <p className="text-xs text-slate-500">
-                    Marking an issue Resolved requires uploading an after photo.
+                    Use the workflow action below to progress this report. Marking Resolved requires an after photo.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0 w-full sm:w-auto">
-                  {[IssueStatus.PENDING, IssueStatus.IN_PROGRESS, IssueStatus.RESOLVED].map((status) => {
-                    const active = issue.status === status;
-                    return (
-                      <button
-                        key={status}
-                        type="button"
-                        onClick={() => void handleStatusSelect(status)}
-                        className={`flex-1 sm:flex-none min-h-[44px] sm:min-h-[34px] px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                          active
-                            ? 'bg-white text-[#0B1B3B] shadow-sm'
-                            : 'text-slate-600 hover:text-[#0B1B3B]'
-                        }`}
-                      >
-                        {status}
-                      </button>
-                    );
-                  })}
+                <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
+                  {issue.status === IssueStatus.PENDING && (
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      disabled={statusUpdating}
+                      onClick={() => void handleStatusSelect(IssueStatus.IN_PROGRESS)}
+                      className="w-full sm:w-auto"
+                    >
+                      {statusUpdating ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Play className="w-3.5 h-3.5" />
+                      )}
+                      Start Progress
+                    </Button>
+                  )}
+                  {issue.status === IssueStatus.IN_PROGRESS && (
+                    <button
+                      type="button"
+                      disabled={statusUpdating}
+                      onClick={() => setShowResolveModal(true)}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-lg text-xs font-medium bg-emerald-600 text-white hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Mark Resolved
+                    </button>
+                  )}
+                  <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg w-full sm:w-auto">
+                    {[IssueStatus.PENDING, IssueStatus.IN_PROGRESS, IssueStatus.RESOLVED].map((status) => {
+                      const active = issue.status === status;
+                      return (
+                        <button
+                          key={status}
+                          type="button"
+                          disabled={statusUpdating}
+                          onClick={() => void handleStatusSelect(status)}
+                          className={`flex-1 sm:flex-none min-h-[44px] sm:min-h-[34px] px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                            active
+                              ? 'bg-white text-[#0B1B3B] shadow-sm'
+                              : 'text-slate-600 hover:text-[#0B1B3B]'
+                          }`}
+                        >
+                          {status}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -361,8 +537,9 @@ export const IssueDetailPage: React.FC = () => {
                 <select
                   id="detail-admin-dept"
                   value={issue.department}
+                  disabled={deptUpdating}
                   onChange={(e) => void handleDepartmentChange(e.target.value)}
-                  className="w-full sm:w-72 h-11 sm:h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-medium text-[#0B1B3B] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                  className="w-full sm:w-72 h-11 sm:h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-medium text-[#0B1B3B] focus:outline-none focus:ring-2 focus:ring-[#2563EB] disabled:opacity-60"
                 >
                   {departmentOptions.map((dept) => (
                     <option key={dept} value={dept}>
@@ -375,8 +552,15 @@ export const IssueDetailPage: React.FC = () => {
           )}
 
           {feedback && (
-            <p className="mt-3 text-xs font-medium text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg px-3 py-2">
-              {feedback}
+            <p
+              role={feedback.type === 'error' ? 'alert' : 'status'}
+              className={`mt-3 text-xs font-medium rounded-lg px-3 py-2 border ${
+                feedback.type === 'error'
+                  ? 'text-red-800 bg-red-50 border-red-200'
+                  : 'text-[#1D4ED8] bg-[#EFF6FF] border-[#BFDBFE]'
+              }`}
+            >
+              {feedback.message}
             </p>
           )}
         </Card>

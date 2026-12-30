@@ -319,6 +319,9 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const photoCacheRef = useRef<Map<string, string>>(new Map());
   const inflightPhotosRef = useRef<Map<string, Promise<string | null>>>(new Map());
   const pendingUpvotesRef = useRef<Set<string>>(new Set());
+  const authSeqRef = useRef(0);
+  const currentUidRef = useRef<string | null>(null);
+  const syncErrorSourceRef = useRef<'config' | 'list' | 'action' | null>(null);
 
   // Clean up any legacy client-side role/name keys from earlier prototypes
   useEffect(() => {
@@ -364,6 +367,9 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const firebaseAuth = getFirebaseAuth();
       if (!ready || !firebaseAuth) {
+        authSeqRef.current += 1;
+        currentUidRef.current = null;
+        photoCacheRef.current.clear();
         setUser(null);
         setUserProfile(null);
         setIsAdmin(false);
@@ -372,16 +378,23 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setRawIssues([]);
         setUpvotedIds(new Set());
         setIssuesLoaded(true);
+        syncErrorSourceRef.current = 'config';
         setSyncError(getFirebaseConfigErrorMessage());
         return;
       }
 
-      setSyncError((prev) => (prev?.startsWith('Firebase is not configured') ? null : prev));
+      if (syncErrorSourceRef.current === 'config') {
+        syncErrorSourceRef.current = null;
+        setSyncError(null);
+      }
 
       unsubscribe = onAuthStateChanged(firebaseAuth, async (currentUser) => {
         if (!active) return;
+        const seq = ++authSeqRef.current;
 
         if (!currentUser) {
+          currentUidRef.current = null;
+          photoCacheRef.current.clear();
           setUser(null);
           setUserProfile(null);
           setIsAdmin(false);
@@ -393,6 +406,24 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           return;
         }
 
+        const switchedAccount = currentUidRef.current !== currentUser.uid;
+        currentUidRef.current = currentUser.uid;
+
+        // Immediately clear any prior admin state, profile, and account-scoped data
+        // before verifying the new user's /admins/{uid} document.
+        setIsAdmin(false);
+        setUserProfile(null);
+        setAdminCheckDone(false);
+        if (switchedAccount) {
+          photoCacheRef.current.clear();
+          setRawIssues([]);
+          setUpvotedIds(new Set());
+          setIssuesLoaded(false);
+        }
+        setUser(currentUser);
+        setNeedsAnonymousAuthSetup(false);
+        setAuthReady(true);
+
         // Ensure the Auth ID token is minted before triggering any Firestore reads/writes.
         try {
           await currentUser.getIdToken();
@@ -401,13 +432,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             setIsOffline(true);
           }
         }
-        if (!active) return;
-
-        setUser(currentUser);
-        setNeedsAnonymousAuthSetup(false);
-        setAdminCheckDone(false);
-        setIssuesLoaded(false);
-        setAuthReady(true);
+        if (!active || seq !== authSeqRef.current) return;
 
         const [conn, adminFlag, profile] = await Promise.all([
           testFirestoreConnection(syncAttempt > 0),
@@ -415,7 +440,9 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           currentUser.isAnonymous ? Promise.resolve(null) : fetchUserProfile(currentUser.uid),
         ]);
 
-        if (!active) return;
+        if (!active || seq !== authSeqRef.current || firebaseAuth.currentUser?.uid !== currentUser.uid) {
+          return;
+        }
         setIsOffline(conn.offline);
         setIsAdmin(adminFlag);
         setUserProfile(profile);
@@ -432,10 +459,11 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [syncAttempt]);
 
   const uid = user?.uid ?? null;
+  const effectiveIsAdmin = Boolean(uid && adminCheckDone && isAdmin);
   const isGuest = Boolean(user?.isAnonymous);
   const userEmail = user?.email ?? userProfile?.email ?? null;
-  const activeRole: UserRole = isAdmin ? UserRole.ADMIN : UserRole.CITIZEN;
-  const userName = isAdmin
+  const activeRole: UserRole = effectiveIsAdmin ? UserRole.ADMIN : UserRole.CITIZEN;
+  const userName = effectiveIsAdmin
     ? userProfile?.fullName || userEmail?.split('@')[0] || 'Administrator'
     : userProfile?.fullName || (isGuest ? 'Guest Citizen' : userEmail?.split('@')[0] || '');
 
@@ -473,8 +501,9 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         });
 
         list.sort((a, b) => {
-          const aMs = a.createdAt?.toMillis?.() ?? 0;
-          const bMs = b.createdAt?.toMillis?.() ?? 0;
+          // Newly written docs awaiting serverTimestamp() have createdAt === null; keep them at the top.
+          const aMs = a.createdAt ? (a.createdAt.toMillis?.() ?? 0) : Number.MAX_SAFE_INTEGER;
+          const bMs = b.createdAt ? (b.createdAt.toMillis?.() ?? 0) : Number.MAX_SAFE_INTEGER;
           return bMs - aMs;
         });
 
@@ -483,7 +512,11 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (!snapshot.metadata.fromCache) {
           setIsOffline(false);
         }
-        setSyncError(null);
+        // Preserve write/action errors so background snapshot ticks never hide them.
+        if (syncErrorSourceRef.current === 'list' || syncErrorSourceRef.current === 'config') {
+          syncErrorSourceRef.current = null;
+          setSyncError(null);
+        }
       },
       (error) => {
         const info = buildFirestoreErrorInfo(error, OperationType.LIST, 'issues');
@@ -492,6 +525,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (isOfflineError(error)) {
           setIsOffline(true);
         }
+        syncErrorSourceRef.current = 'list';
         setSyncError(
           formatUserFriendlyFirebaseError(
             error,
@@ -635,19 +669,29 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const firebaseAuth = getFirebaseAuth();
     if (!ready || !firebaseAuth) {
       const message = getFirebaseConfigErrorMessage();
+      syncErrorSourceRef.current = 'config';
       setSyncError(message);
       return { ok: false, error: message };
     }
+    syncErrorSourceRef.current = null;
     setSyncError(null);
     const projectId = getFirebaseProjectId();
     try {
       const cred = await signInAnonymously(firebaseAuth);
+      const seq = ++authSeqRef.current;
+      currentUidRef.current = cred.user.uid;
+      setIsAdmin(false);
+      setUserProfile(null);
+      setAdminCheckDone(false);
       setUser(cred.user);
       setNeedsAnonymousAuthSetup(false);
       setIsOffline(false);
+      await cred.user.getIdToken();
       const adminFlag = await checkAdminDoc(cred.user.uid);
-      setIsAdmin(adminFlag);
-      setAdminCheckDone(true);
+      if (seq === authSeqRef.current && firebaseAuth.currentUser?.uid === cred.user.uid) {
+        setIsAdmin(adminFlag);
+        setAdminCheckDone(true);
+      }
       return { ok: true, isAdmin: adminFlag };
     } catch (error) {
       if (isAuthSetupError(error)) {
@@ -659,6 +703,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setIsOffline(true);
       }
       const message = formatAuthError(error, 'guest', projectId);
+      syncErrorSourceRef.current = 'action';
       setSyncError(message);
       return { ok: false, error: message };
     }
@@ -670,23 +715,33 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const firebaseAuth = getFirebaseAuth();
       if (!ready || !firebaseAuth) {
         const message = getFirebaseConfigErrorMessage();
+        syncErrorSourceRef.current = 'config';
         setSyncError(message);
         return { ok: false, error: message };
       }
+      syncErrorSourceRef.current = null;
       setSyncError(null);
       const projectId = getFirebaseProjectId();
       try {
         const cred = await signInWithEmailAndPassword(firebaseAuth, email.trim(), password);
+        const seq = ++authSeqRef.current;
+        currentUidRef.current = cred.user.uid;
+        setIsAdmin(false);
+        setUserProfile(null);
+        setAdminCheckDone(false);
         setUser(cred.user);
         setNeedsAnonymousAuthSetup(false);
         setIsOffline(false);
+        await cred.user.getIdToken();
         const [adminFlag, profile] = await Promise.all([
           checkAdminDoc(cred.user.uid),
           fetchUserProfile(cred.user.uid),
         ]);
-        setIsAdmin(adminFlag);
-        setUserProfile(profile);
-        setAdminCheckDone(true);
+        if (seq === authSeqRef.current && firebaseAuth.currentUser?.uid === cred.user.uid) {
+          setIsAdmin(adminFlag);
+          setUserProfile(profile);
+          setAdminCheckDone(true);
+        }
         return { ok: true, isAdmin: adminFlag };
       } catch (error) {
         if (isOfflineError(error)) {
@@ -762,11 +817,17 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           email: normalizedEmail,
         };
 
-        const adminFlag = await checkAdminDoc(resolvedUser.uid);
+        const seq = ++authSeqRef.current;
+        currentUidRef.current = resolvedUser.uid;
+        setIsAdmin(false);
+        setAdminCheckDone(false);
         setUser(resolvedUser);
         setUserProfile(savedProfile);
-        setIsAdmin(adminFlag);
-        setAdminCheckDone(true);
+        const adminFlag = await checkAdminDoc(resolvedUser.uid);
+        if (seq === authSeqRef.current && firebaseAuth.currentUser?.uid === resolvedUser.uid) {
+          setIsAdmin(adminFlag);
+          setAdminCheckDone(true);
+        }
         setNeedsAnonymousAuthSetup(false);
         setIsOffline(false);
 
@@ -790,21 +851,31 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const signOutUser = useCallback(async () => {
     const firebaseAuth = getFirebaseAuth();
+    // Immediately revoke local admin/user UI state before the async signOut completes.
+    authSeqRef.current += 1;
+    currentUidRef.current = null;
+    photoCacheRef.current.clear();
+    clearLegacyLocalAuthKeys();
+    setUser(null);
+    setUserProfile(null);
+    setIsAdmin(false);
+    setAdminCheckDone(true);
+    setRawIssues([]);
+    setUpvotedIds(new Set());
+    setNeedsAnonymousAuthSetup(false);
+
     try {
       if (firebaseAuth) {
         await signOut(firebaseAuth);
       }
     } finally {
-      photoCacheRef.current.clear();
-      clearLegacyLocalAuthKeys();
-      setUser(null);
-      setUserProfile(null);
-      setIsAdmin(false);
-      setAdminCheckDone(true);
-      setRawIssues([]);
-      setUpvotedIds(new Set());
-      setSyncError(isFirebaseReady() ? null : getFirebaseConfigErrorMessage());
-      setNeedsAnonymousAuthSetup(false);
+      if (isFirebaseReady()) {
+        syncErrorSourceRef.current = null;
+        setSyncError(null);
+      } else {
+        syncErrorSourceRef.current = 'config';
+        setSyncError(getFirebaseConfigErrorMessage());
+      }
     }
   }, []);
 
@@ -826,10 +897,12 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const clearStorageError = useCallback(() => {
+    syncErrorSourceRef.current = null;
     setSyncError(null);
   }, []);
 
   const retrySync = useCallback(() => {
+    syncErrorSourceRef.current = null;
     setSyncError(null);
     setIsOffline(!navigator.onLine);
     setSyncAttempt((prev) => prev + 1);
@@ -1062,6 +1135,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           'Could not save your issue to Firestore. Please try again.',
           { operation: OperationType.CREATE, path: batchPaths.join(', ') },
         );
+        syncErrorSourceRef.current = 'action';
         setSyncError(friendly);
         throw new Error(friendly);
       }
@@ -1157,6 +1231,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           [`issues/${id}`, `issues/${id}/upvotes/${failedUid}`, `users/${failedUid}/upvotes/${id}`],
         );
         console.error('Firestore Error:', JSON.stringify(info));
+        syncErrorSourceRef.current = 'action';
         setSyncError(
           formatUserFriendlyFirebaseError(
             error,
@@ -1177,13 +1252,48 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       nextStatus: IssueStatus,
       options?: StatusUpdateOptions,
     ): Promise<{ ok: boolean; error?: string }> => {
-      if (!isAdmin) {
+      if (!effectiveIsAdmin) {
         return { ok: false, error: 'Only administrators can change issue status.' };
       }
 
-      const target = rawIssues.find((issue) => issue.id === id);
+      const ready = await ensureFirebaseInitialized();
+      const firebaseAuth = getFirebaseAuth();
+      const firestoreDb = getDb();
+      if (!ready || !firebaseAuth || !firestoreDb) {
+        const msg = getFirebaseConfigErrorMessage();
+        syncErrorSourceRef.current = 'config';
+        setSyncError(msg);
+        return { ok: false, error: msg };
+      }
+
+      const activeUid = firebaseAuth.currentUser?.uid;
+      if (!activeUid) {
+        return { ok: false, error: 'Please sign in as an administrator.' };
+      }
+
+      let target = rawIssues.find((issue) => issue.id === id);
       if (!target) {
-        return { ok: false, error: 'Issue not found.' };
+        try {
+          const snap = await getDoc(doc(firestoreDb, 'issues', id));
+          if (!snap.exists()) {
+            return { ok: false, error: 'Issue not found.' };
+          }
+          const data = snap.data() as RawFirestoreIssue;
+          target = {
+            ...data,
+            id: data.id || snap.id,
+            timeline: Array.isArray(data.timeline) ? data.timeline : [],
+          };
+        } catch (err) {
+          const friendly = formatUserFriendlyFirebaseError(
+            err,
+            'Could not load issue details from Firestore.',
+            { operation: OperationType.GET, path: `issues/${id}` },
+          );
+          syncErrorSourceRef.current = 'action';
+          setSyncError(friendly);
+          return { ok: false, error: friendly };
+        }
       }
 
       if (
@@ -1195,18 +1305,6 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ok: false,
           error: 'An "after" photo is required before marking an issue as Resolved.',
         };
-      }
-
-      const ready = await ensureFirebaseInitialized();
-      const firebaseAuth = getFirebaseAuth();
-      const firestoreDb = getDb();
-      if (!ready || !firebaseAuth || !firestoreDb) {
-        return { ok: false, error: getFirebaseConfigErrorMessage() };
-      }
-
-      const activeUid = firebaseAuth.currentUser?.uid;
-      if (!activeUid) {
-        return { ok: false, error: 'Please sign in as an administrator.' };
       }
 
       const now = new Date();
@@ -1312,11 +1410,12 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           'Could not update issue status in Firestore.',
           { operation: OperationType.UPDATE, path: statusPaths.join(', ') },
         );
+        syncErrorSourceRef.current = 'action';
         setSyncError(friendly);
         return { ok: false, error: friendly };
       }
     },
-    [isAdmin, rawIssues],
+    [effectiveIsAdmin, rawIssues],
   );
 
   const updateIssueDepartment = useCallback(
@@ -1324,15 +1423,38 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const ready = await ensureFirebaseInitialized();
       const firestoreDb = getDb();
       if (!ready || !firestoreDb) {
-        return { ok: false, error: getFirebaseConfigErrorMessage() };
+        const msg = getFirebaseConfigErrorMessage();
+        syncErrorSourceRef.current = 'config';
+        setSyncError(msg);
+        return { ok: false, error: msg };
       }
-      if (!isAdmin) {
+      if (!effectiveIsAdmin) {
         return { ok: false, error: 'Only administrators can reassign departments.' };
       }
 
-      const target = rawIssues.find((issue) => issue.id === id);
+      let target = rawIssues.find((issue) => issue.id === id);
       if (!target) {
-        return { ok: false, error: 'Issue not found.' };
+        try {
+          const snap = await getDoc(doc(firestoreDb, 'issues', id));
+          if (!snap.exists()) {
+            return { ok: false, error: 'Issue not found.' };
+          }
+          const data = snap.data() as RawFirestoreIssue;
+          target = {
+            ...data,
+            id: data.id || snap.id,
+            timeline: Array.isArray(data.timeline) ? data.timeline : [],
+          };
+        } catch (err) {
+          const friendly = formatUserFriendlyFirebaseError(
+            err,
+            'Could not load issue details from Firestore.',
+            { operation: OperationType.GET, path: `issues/${id}` },
+          );
+          syncErrorSourceRef.current = 'action';
+          setSyncError(friendly);
+          return { ok: false, error: friendly };
+        }
       }
 
       const trimmedDept = nextDepartment.trim().slice(0, 120);
@@ -1372,11 +1494,12 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           'Could not reassign department right now.',
           { operation: OperationType.UPDATE, path: `issues/${id}` },
         );
+        syncErrorSourceRef.current = 'action';
         setSyncError(friendly);
         return { ok: false, error: friendly };
       }
     },
-    [isAdmin, rawIssues],
+    [effectiveIsAdmin, rawIssues],
   );
 
   const reopenIssue = useCallback(
@@ -1385,12 +1508,33 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const firestoreDb = getDb();
       if (!ready || !firestoreDb) {
         const msg = getFirebaseConfigErrorMessage();
+        syncErrorSourceRef.current = 'config';
         setSyncError(msg);
         return { ok: false, error: msg };
       }
-      const target = rawIssues.find((issue) => issue.id === id);
+      let target = rawIssues.find((issue) => issue.id === id);
       if (!target) {
-        return { ok: false, error: 'Issue not found.' };
+        try {
+          const snap = await getDoc(doc(firestoreDb, 'issues', id));
+          if (!snap.exists()) {
+            return { ok: false, error: 'Issue not found.' };
+          }
+          const data = snap.data() as RawFirestoreIssue;
+          target = {
+            ...data,
+            id: data.id || snap.id,
+            timeline: Array.isArray(data.timeline) ? data.timeline : [],
+          };
+        } catch (err) {
+          const friendly = formatUserFriendlyFirebaseError(
+            err,
+            'Could not load issue details from Firestore.',
+            { operation: OperationType.GET, path: `issues/${id}` },
+          );
+          syncErrorSourceRef.current = 'action';
+          setSyncError(friendly);
+          return { ok: false, error: friendly };
+        }
       }
       if (target.status !== IssueStatus.RESOLVED) {
         return { ok: false, error: 'Only resolved issues can be reopened.' };
@@ -1437,6 +1581,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           error,
           'Could not reopen this issue right now. Please try again.',
         );
+        syncErrorSourceRef.current = 'action';
         setSyncError(friendly);
         return { ok: false, error: friendly };
       }
@@ -1474,10 +1619,12 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const ready = await ensureFirebaseInitialized();
     const firestoreDb = getDb();
     if (!ready || !firestoreDb) {
+      syncErrorSourceRef.current = 'config';
       setSyncError(getFirebaseConfigErrorMessage());
       return;
     }
-    if (!isAdmin) {
+    if (!effectiveIsAdmin) {
+      syncErrorSourceRef.current = 'action';
       setSyncError('Only administrators can delete issues.');
       return;
     }
@@ -1504,10 +1651,12 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         await batch.commit();
       }
       photoCacheRef.current.clear();
+      syncErrorSourceRef.current = null;
       setSyncError(null);
     } catch (error) {
       const info = buildFirestoreErrorInfo(error, OperationType.DELETE, 'issues');
       console.error('Firestore Error:', JSON.stringify(info));
+      syncErrorSourceRef.current = 'action';
       setSyncError(
         formatUserFriendlyFirebaseError(
           error,
@@ -1515,7 +1664,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ),
       );
     }
-  }, [isAdmin, rawIssues]);
+  }, [effectiveIsAdmin, rawIssues]);
 
   const isLoading = !authReady || (Boolean(uid) && !issuesLoaded);
 
@@ -1525,7 +1674,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         issues,
         authReady,
         adminCheckDone,
-        isAdmin,
+        isAdmin: effectiveIsAdmin,
         isGuest,
         userEmail,
         userProfile,
