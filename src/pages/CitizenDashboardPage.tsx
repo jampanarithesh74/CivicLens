@@ -29,16 +29,20 @@ export const CitizenDashboardPage: React.FC = () => {
   );
 
   const counts = useMemo(() => {
-    const pending = myIssues.filter((i) => i.status === IssueStatus.PENDING).length;
-    const inProgress = myIssues.filter((i) => i.status === IssueStatus.IN_PROGRESS).length;
-    const resolved = myIssues.filter((i) => i.status === IssueStatus.RESOLVED).length;
+    const pending = issues.filter((i) => i.status === IssueStatus.PENDING).length;
+    const inProgress = issues.filter((i) => i.status === IssueStatus.IN_PROGRESS).length;
+    const resolved = issues.filter((i) => i.status === IssueStatus.RESOLVED).length;
     return {
-      total: myIssues.length,
+      total: issues.length,
       pending,
       inProgress,
       resolved,
     };
-  }, [myIssues]);
+  }, [issues]);
+
+  const showUnavailable = (authReady && !userId) || (Boolean(syncError) && issues.length === 0);
+  const unavailableHelper =
+    authReady && !userId ? 'Sign in to view live counts' : 'Unable to load live counts';
 
   const displayName = userName || 'Citizen';
 
@@ -100,26 +104,32 @@ export const CitizenDashboardPage: React.FC = () => {
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 mb-8" aria-label="Complaint summary metrics">
         <MetricCard
           label="Total Reports"
-          value={counts.total}
-          helper={counts.total === 0 ? 'No reports submitted yet' : 'Your submitted issues'}
+          value={showUnavailable ? '—' : counts.total}
+          helper={
+            showUnavailable
+              ? unavailableHelper
+              : counts.total === 0
+                ? 'No reports submitted yet'
+                : `${myIssues.length} submitted by you`
+          }
           accent="navy"
         />
         <MetricCard
           label="Pending"
-          value={counts.pending}
-          helper="Awaiting initial review"
+          value={showUnavailable ? '—' : counts.pending}
+          helper={showUnavailable ? unavailableHelper : 'Awaiting initial review'}
           accent="amber"
         />
         <MetricCard
           label="In Progress"
-          value={counts.inProgress}
-          helper="Assigned to field crew"
+          value={showUnavailable ? '—' : counts.inProgress}
+          helper={showUnavailable ? unavailableHelper : 'Assigned to field crew'}
           accent="blue"
         />
         <MetricCard
           label="Completed"
-          value={counts.resolved}
-          helper="Completed with photo"
+          value={showUnavailable ? '—' : counts.resolved}
+          helper={showUnavailable ? unavailableHelper : 'Completed with photo'}
           accent="emerald"
         />
       </section>
