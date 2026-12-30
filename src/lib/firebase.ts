@@ -1,4 +1,4 @@
-import { initializeApp, type FirebaseApp } from 'firebase/app';
+import { getApp as getExistingFirebaseApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, type Auth } from 'firebase/auth';
 import {
   doc,
@@ -7,9 +7,8 @@ import {
   initializeFirestore,
   type Firestore,
 } from 'firebase/firestore';
-import bundledConfig from '../../firebase-applet-config.json';
 
-interface ResolvedFirebaseConfig {
+export interface ResolvedFirebaseConfig {
   apiKey: string;
   authDomain: string;
   projectId: string;
@@ -19,71 +18,206 @@ interface ResolvedFirebaseConfig {
   firestoreDatabaseId?: string;
 }
 
+const REQUIRED_FIREBASE_ENV_KEYS = [
+  'VITE_FIREBASE_API_KEY',
+  'VITE_FIREBASE_AUTH_DOMAIN',
+  'VITE_FIREBASE_PROJECT_ID',
+  'VITE_FIREBASE_APP_ID',
+] as const;
+
 function readEnv(key: string): string {
   const val = (import.meta.env as Record<string, string | undefined>)[key];
   return typeof val === 'string' ? val.trim() : '';
 }
 
-function resolveFirebaseConfig(): ResolvedFirebaseConfig {
-  const envApiKey = readEnv('VITE_FIREBASE_API_KEY');
-  const envAuthDomain = readEnv('VITE_FIREBASE_AUTH_DOMAIN');
-  const envProjectId = readEnv('VITE_FIREBASE_PROJECT_ID');
-  const envAppId = readEnv('VITE_FIREBASE_APP_ID');
-  const envDatabaseId = readEnv('VITE_FIREBASE_DATABASE_ID');
+function sanitizeDatabaseId(raw?: string): string | undefined {
+  const trimmed = (raw || '').trim();
+  if (!trimmed || trimmed === '(default)' || /^G-[A-Z0-9]+$/i.test(trimmed)) {
+    return undefined;
+  }
+  return trimmed;
+}
 
-  // Prefer VITE_FIREBASE_* environment variables (used on Vercel and external deployments),
-  // falling back to the provisioned firebase-applet-config.json in AI Studio.
-  if (envApiKey && envAuthDomain && envProjectId && envAppId) {
-    return {
-      apiKey: envApiKey,
-      authDomain: envAuthDomain,
-      projectId: envProjectId,
-      storageBucket: readEnv('VITE_FIREBASE_STORAGE_BUCKET') || undefined,
-      messagingSenderId: readEnv('VITE_FIREBASE_MESSAGING_SENDER_ID') || undefined,
-      appId: envAppId,
-      firestoreDatabaseId: envDatabaseId || undefined,
-    };
+function resolveBuildTimeConfig(): {
+  config: ResolvedFirebaseConfig;
+  missingKeys: string[];
+} {
+  const config: ResolvedFirebaseConfig = {
+    apiKey: readEnv('VITE_FIREBASE_API_KEY'),
+    authDomain: readEnv('VITE_FIREBASE_AUTH_DOMAIN'),
+    projectId: readEnv('VITE_FIREBASE_PROJECT_ID'),
+    storageBucket: readEnv('VITE_FIREBASE_STORAGE_BUCKET') || undefined,
+    messagingSenderId: readEnv('VITE_FIREBASE_MESSAGING_SENDER_ID') || undefined,
+    appId: readEnv('VITE_FIREBASE_APP_ID'),
+    firestoreDatabaseId: sanitizeDatabaseId(readEnv('VITE_FIREBASE_DATABASE_ID')),
+  };
+
+  const missingKeys = REQUIRED_FIREBASE_ENV_KEYS.filter((key) => !readEnv(key));
+  return { config, missingKeys };
+}
+
+function initializeFromConfig(config: ResolvedFirebaseConfig): {
+  app: FirebaseApp;
+  db: Firestore;
+  auth: Auth;
+} {
+  const firebaseApp =
+    getApps().length > 0
+      ? getExistingFirebaseApp()
+      : initializeApp({
+          apiKey: config.apiKey,
+          authDomain: config.authDomain,
+          projectId: config.projectId,
+          storageBucket: config.storageBucket,
+          messagingSenderId: config.messagingSenderId,
+          appId: config.appId,
+        });
+
+  const dbId = sanitizeDatabaseId(config.firestoreDatabaseId);
+  const settings = { experimentalAutoDetectLongPolling: true };
+  let firestoreDb: Firestore;
+  try {
+    firestoreDb = dbId
+      ? initializeFirestore(firebaseApp, settings, dbId)
+      : initializeFirestore(firebaseApp, settings);
+  } catch {
+    firestoreDb = dbId
+      ? getFirestore(firebaseApp, dbId)
+      : getFirestore(firebaseApp);
   }
 
   return {
-    apiKey: bundledConfig.apiKey,
-    authDomain: bundledConfig.authDomain,
-    projectId: bundledConfig.projectId,
-    storageBucket: bundledConfig.storageBucket || undefined,
-    messagingSenderId: bundledConfig.messagingSenderId || undefined,
-    appId: bundledConfig.appId,
-    firestoreDatabaseId: bundledConfig.firestoreDatabaseId || undefined,
+    app: firebaseApp,
+    db: firestoreDb,
+    auth: getAuth(firebaseApp),
   };
 }
 
-export const firebaseConfig = resolveFirebaseConfig();
+const buildTime = resolveBuildTimeConfig();
 
-export const isFirebaseConfigured = Boolean(
-  firebaseConfig.apiKey &&
-    firebaseConfig.authDomain &&
-    firebaseConfig.projectId &&
-    firebaseConfig.appId,
-);
+let activeConfig: ResolvedFirebaseConfig = buildTime.config;
+let missingKeysState: string[] = [...buildTime.missingKeys];
+let configuredState: boolean = buildTime.missingKeys.length === 0;
+let appInstance: FirebaseApp | null = null;
+let dbInstance: Firestore | null = null;
+let authInstance: Auth | null = null;
+let initPromise: Promise<boolean> | null = null;
 
-const app: FirebaseApp = initializeApp(firebaseConfig);
-
-// Pass named database ID explicitly when configured; auto-detect long polling for iframe/proxy resilience.
-function createFirestoreInstance(): Firestore {
-  const settings = { experimentalAutoDetectLongPolling: true };
-  try {
-    return firebaseConfig.firestoreDatabaseId
-      ? initializeFirestore(app, settings, firebaseConfig.firestoreDatabaseId)
-      : initializeFirestore(app, settings);
-  } catch {
-    return firebaseConfig.firestoreDatabaseId
-      ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
-      : getFirestore(app);
-  }
+if (configuredState) {
+  const initialized = initializeFromConfig(activeConfig);
+  appInstance = initialized.app;
+  dbInstance = initialized.db;
+  authInstance = initialized.auth;
 }
 
-export const db: Firestore = createFirestoreInstance();
+export function getFirebaseConfig(): ResolvedFirebaseConfig {
+  return activeConfig;
+}
 
-export const auth: Auth = getAuth(app);
+export function getFirebaseProjectId(): string {
+  return activeConfig.projectId || '';
+}
+
+export function getMissingFirebaseEnvKeys(): string[] {
+  return [...missingKeysState];
+}
+
+export function isFirebaseReady(): boolean {
+  return configuredState && Boolean(appInstance && dbInstance && authInstance);
+}
+
+export function getApp(): FirebaseApp | null {
+  return appInstance;
+}
+
+export function getDb(): Firestore | null {
+  return dbInstance;
+}
+
+export function getFirebaseAuth(): Auth | null {
+  return authInstance;
+}
+
+export function getFirebaseConfigErrorMessage(): string {
+  const missing = getMissingFirebaseEnvKeys();
+  if (missing.length === 0) {
+    return 'Firebase could not be initialized. Please check your Firebase configuration and reload.';
+  }
+  return `Firebase is not configured for CivicLens. Missing environment variable${
+    missing.length === 1 ? '' : 's'
+  }: ${missing.join(', ')}. Add your CivicLens Firebase keys in Settings → Secrets (or Vercel Environment Variables) and reload.`;
+}
+
+interface RuntimeConfigPayload {
+  configured?: boolean;
+  missingKeys?: string[];
+  config?: ResolvedFirebaseConfig | null;
+}
+
+/**
+ * Ensures Firebase is initialized. If VITE_FIREBASE_* keys were not baked in at build time
+ * (e.g. injected at runtime via AI Studio Secrets or Vercel runtime env vars), fetches them
+ * once from GET /api/firebase-config.
+ */
+export async function ensureFirebaseInitialized(forceRetry = false): Promise<boolean> {
+  if (isFirebaseReady()) {
+    return true;
+  }
+
+  if (initPromise && !forceRetry) {
+    return initPromise;
+  }
+
+  const run = async (): Promise<boolean> => {
+    try {
+      const response = await fetch('/api/firebase-config', {
+        method: 'GET',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+
+      if (!response.ok) {
+        return false;
+      }
+
+      const payload = (await response.json().catch(() => null)) as RuntimeConfigPayload | null;
+      if (!payload || !payload.configured || !payload.config) {
+        if (Array.isArray(payload?.missingKeys) && payload.missingKeys.length > 0) {
+          missingKeysState = payload.missingKeys;
+        }
+        return false;
+      }
+
+      const cfg = payload.config;
+      if (!cfg.apiKey || !cfg.authDomain || !cfg.projectId || !cfg.appId) {
+        return false;
+      }
+
+      activeConfig = cfg;
+      missingKeysState = [];
+      const initialized = initializeFromConfig(cfg);
+      appInstance = initialized.app;
+      dbInstance = initialized.db;
+      authInstance = initialized.auth;
+      configuredState = true;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      if (!configuredState) {
+        initPromise = null;
+      }
+    }
+  };
+
+  initPromise = run();
+  return initPromise;
+}
+
+// Keep convenient read-only snapshots for legacy imports
+export const firebaseConfig = activeConfig;
+export const missingFirebaseEnvKeys = missingKeysState;
+export const isFirebaseConfigured = configuredState;
 
 export enum OperationType {
   CREATE = 'create',
@@ -116,7 +250,7 @@ export function buildFirestoreErrorInfo(
   operationType: OperationType,
   path: string | null,
 ): FirestoreErrorInfo {
-  const user = auth.currentUser;
+  const user = authInstance?.currentUser ?? null;
   return {
     error: error instanceof Error ? error.message : String(error),
     operationType,
@@ -160,6 +294,10 @@ export function isOfflineError(error: unknown): boolean {
 let connectionTested = false;
 
 export async function testFirestoreConnection(): Promise<{ offline: boolean }> {
+  const db = getDb();
+  if (!isFirebaseReady() || !db) {
+    return { offline: false };
+  }
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return { offline: true };
   }

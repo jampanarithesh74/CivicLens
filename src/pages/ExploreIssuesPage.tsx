@@ -15,7 +15,8 @@ const ALL = 'All';
 
 export const ExploreIssuesPage: React.FC = () => {
   const navigate = useNavigate();
-  const { issues, isLoading, toggleUpvote, userName } = useIssues();
+  const { issues, isLoading, authReady, userId, continueAsGuest, toggleUpvote, userName } =
+    useIssues();
   const { center: mapCenter, status: locationStatus, retry: retryLocation } = useUserLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCategory = searchParams.get('category') || ALL;
@@ -76,6 +77,22 @@ export const ExploreIssuesPage: React.FC = () => {
         </ButtonLink>
       }
     >
+      {authReady && !userId && (
+        <div className="mb-6 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-sm text-[#0B1B3B]">
+            Sign in or continue as a guest citizen to browse and upvote live community reports.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2 shrink-0">
+            <Button type="button" variant="primary" size="sm" onClick={() => void continueAsGuest()}>
+              Continue as Guest
+            </Button>
+            <ButtonLink to="/login" variant="secondary" size="sm">
+              Sign In
+            </ButtonLink>
+          </div>
+        </div>
+      )}
+
       {/* Interactive OpenStreetMap overview */}
       <section className="mb-6">
         <div className="mb-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500">

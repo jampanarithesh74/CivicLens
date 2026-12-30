@@ -1,21 +1,40 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, ShieldCheck, User } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { AlertTriangle, ArrowRight, Loader2, LogOut, User } from 'lucide-react';
 import { HERO_CITY_IMAGE } from '../data/catalog';
-import { UserRole } from '../types/civic';
 import { useIssues } from '../context/IssuesContext';
 import { Logo } from '../components/ui/Logo';
-import { Button } from '../components/ui/Button';
+import { Button, ButtonLink } from '../components/ui/Button';
 import { IssueImage } from '../components/ui/IssueImage';
-import { PrototypeNotice } from '../components/ui/StateViews';
+import { SyncStatusBanner } from '../components/ui/SyncStatusBanner';
+
+interface LoginLocationState {
+  from?: string;
+  reason?: 'admin-required' | 'sign-in-required';
+}
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
-  const { setActiveRole } = useIssues();
-  const [role, setRole] = useState<UserRole>(UserRole.CITIZEN);
+  const location = useLocation();
+  const state = (location.state as LoginLocationState | null) ?? null;
+
+  const {
+    userId,
+    isAdmin,
+    isGuest,
+    userEmail,
+    userName,
+    signInWithEmail,
+    continueAsGuest,
+    signOutUser,
+  } = useIssues();
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
+  const [authError, setAuthError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [guestLoading, setGuestLoading] = useState(false);
 
   const validate = () => {
     const nextErrors: { email?: string; password?: string } = {};
@@ -27,21 +46,54 @@ export const LoginPage: React.FC = () => {
       nextErrors.email = 'Enter a valid email address.';
     }
 
-    if (!password.trim()) {
+    if (!password) {
       nextErrors.password = 'Please enter your password.';
-    } else if (password.length < 6) {
-      nextErrors.password = 'Password must be at least 6 characters.';
     }
 
     setErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
   };
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (submitting || guestLoading) return;
+    setAuthError('');
     if (!validate()) return;
-    setActiveRole(role);
-    navigate(role === UserRole.ADMIN ? '/admin' : '/citizen');
+
+    setSubmitting(true);
+    const result = await signInWithEmail(email, password);
+    setSubmitting(false);
+
+    if (!result.ok) {
+      setAuthError(result.error || 'Could not sign in. Please try again.');
+      return;
+    }
+
+    if (result.isAdmin) {
+      navigate('/admin', { replace: true });
+    } else {
+      navigate('/citizen', { replace: true });
+    }
+  };
+
+  const handleGuestContinue = async () => {
+    if (submitting || guestLoading) return;
+    setAuthError('');
+    setGuestLoading(true);
+    const result = await continueAsGuest();
+    setGuestLoading(false);
+
+    if (!result.ok) {
+      setAuthError(result.error || 'Could not start a guest session right now.');
+      return;
+    }
+
+    navigate('/citizen', { replace: true });
+  };
+
+  const handleSignOut = async () => {
+    setAuthError('');
+    await signOutUser();
   };
 
   return (
@@ -69,8 +121,9 @@ export const LoginPage: React.FC = () => {
             Coordinated reporting for safer, better-maintained streets.
           </h2>
           <p className="text-sm text-slate-300 leading-relaxed">
-            Switch between the Citizen and Administrator views to explore the full Stage 1
-            interface. Live authentication will be connected in the next stage.
+            Sign in with your email and password or continue as a guest citizen to report
+            issues and upvote neighborhood complaints. Administrator access is verified
+            automatically by account permissions.
           </p>
         </div>
 
@@ -88,107 +141,210 @@ export const LoginPage: React.FC = () => {
             </Link>
           </div>
 
+          <SyncStatusBanner className="mb-5" />
+
           <div className="mb-7">
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0B1B3B] tracking-tight">
               Sign in to CivicLens
             </h1>
             <p className="mt-2 text-sm text-slate-600">
-              Select a workspace role and continue into the interface prototype.
+              Use your registered email and password, or continue as a guest citizen.
             </p>
           </div>
 
-          <PrototypeNotice
-            className="mb-6"
-            message="UI prototype only: submitting this validated form routes you to the selected dashboard without authenticating against a backend."
-          />
-
-          <form onSubmit={handleSubmit} noValidate className="bg-white border border-slate-200 rounded-xl p-6 sm:p-7 space-y-5">
-            {/* Role selection */}
-            <div>
-              <span className="block text-sm font-medium text-[#0B1B3B] mb-2">
-                Workspace Role
+          {state?.reason === 'admin-required' && (
+            <div
+              role="alert"
+              className="mb-5 flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+            >
+              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <span>
+                Administrator access is restricted to authorized accounts registered in{' '}
+                <span className="font-mono text-xs">admins/&#123;uid&#125;</span>. Sign in with
+                an administrator account to open <span className="font-mono text-xs">/admin</span>.
               </span>
-              <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-lg">
-                <button
-                  type="button"
-                  onClick={() => setRole(UserRole.CITIZEN)}
-                  aria-pressed={role === UserRole.CITIZEN}
-                  className={`flex items-center justify-center gap-2 min-h-[44px] rounded-md text-sm font-medium transition-colors cursor-pointer ${
-                    role === UserRole.CITIZEN
-                      ? 'bg-white text-[#0B1B3B] shadow-sm'
-                      : 'text-slate-600 hover:text-[#0B1B3B]'
-                  }`}
-                >
-                  <User className="w-4 h-4" strokeWidth={1.8} />
-                  <span>Citizen</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRole(UserRole.ADMIN)}
-                  aria-pressed={role === UserRole.ADMIN}
-                  className={`flex items-center justify-center gap-2 min-h-[44px] rounded-md text-sm font-medium transition-colors cursor-pointer ${
-                    role === UserRole.ADMIN
-                      ? 'bg-white text-[#0B1B3B] shadow-sm'
-                      : 'text-slate-600 hover:text-[#0B1B3B]'
-                  }`}
-                >
-                  <ShieldCheck className="w-4 h-4" strokeWidth={1.8} />
-                  <span>Administrator</span>
-                </button>
+            </div>
+          )}
+
+          {state?.reason === 'sign-in-required' && !userId && (
+            <div
+              role="status"
+              className="mb-5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-4 py-3 text-sm text-[#0B1B3B]"
+            >
+              Please sign in with an administrator account to access the Admin Console.
+            </div>
+          )}
+
+          {userId && (
+            <div className="mb-6 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-lg bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center shrink-0">
+                  <User className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-slate-500">Currently signed in</p>
+                  <p className="font-display text-base font-semibold text-[#0B1B3B] truncate">
+                    {userName || (isGuest ? 'Guest Citizen' : 'Citizen')}
+                  </p>
+                  <p className="text-xs text-slate-600 truncate">
+                    {isGuest
+                      ? 'Guest session (anonymous)'
+                      : isAdmin
+                        ? `${userEmail || ''} · Administrator`
+                        : userEmail || 'Registered citizen'}
+                  </p>
+                </div>
               </div>
-            </div>
 
-            {/* Email */}
-            <div>
-              <label htmlFor="login-email" className="block text-sm font-medium text-[#0B1B3B] mb-1.5">
-                Email Address
-              </label>
-              <input
-                id="login-email"
-                type="email"
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (errors.email) setErrors((prev) => ({ ...prev, email: undefined }));
-                }}
-                placeholder="you@example.com"
-                className={`w-full h-11 px-3.5 rounded-lg border text-sm text-[#0B1B3B] bg-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB] ${
-                  errors.email ? 'border-red-500' : 'border-slate-300'
-                }`}
-              />
-              {errors.email && (
-                <p className="mt-1.5 text-xs text-red-700">{errors.email}</p>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <ButtonLink
+                  to={isAdmin ? '/admin' : '/citizen'}
+                  variant="primary"
+                  size="md"
+                  className="flex-1"
+                >
+                  Open {isAdmin ? 'Admin Console' : 'Citizen Portal'}
+                </ButtonLink>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  onClick={() => void handleSignOut()}
+                  className="flex-1"
+                >
+                  <LogOut className="w-4 h-4" />
+                  Sign Out
+                </Button>
+              </div>
+
+              {isGuest && (
+                <p className="text-xs text-slate-600 pt-1 border-t border-slate-100">
+                  Want to keep your guest reports permanently?{' '}
+                  <Link to="/register" className="font-semibold text-[#2563EB] hover:text-[#1D4ED8]">
+                    Register to link this account
+                  </Link>
+                  .
+                </p>
               )}
             </div>
+          )}
 
-            {/* Password */}
-            <div>
-              <label htmlFor="login-password" className="block text-sm font-medium text-[#0B1B3B] mb-1.5">
-                Password
-              </label>
-              <input
-                id="login-password"
-                type="password"
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  if (errors.password) setErrors((prev) => ({ ...prev, password: undefined }));
-                }}
-                placeholder="Enter your password"
-                className={`w-full h-11 px-3.5 rounded-lg border text-sm text-[#0B1B3B] bg-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB] ${
-                  errors.password ? 'border-red-500' : 'border-slate-300'
-                }`}
-              />
-              {errors.password && (
-                <p className="mt-1.5 text-xs text-red-700">{errors.password}</p>
+          {!userId || state?.reason === 'admin-required' ? (
+            <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-7 space-y-5">
+              <form onSubmit={handleSubmit} noValidate className="space-y-4">
+                {authError && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs sm:text-sm text-red-900"
+                  >
+                    <AlertTriangle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
+                    <span>{authError}</span>
+                  </div>
+                )}
+
+                {/* Email */}
+                <div>
+                  <label htmlFor="login-email" className="block text-sm font-medium text-[#0B1B3B] mb-1.5">
+                    Email Address
+                  </label>
+                  <input
+                    id="login-email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (errors.email) setErrors((prev) => ({ ...prev, email: undefined }));
+                      if (authError) setAuthError('');
+                    }}
+                    placeholder="you@example.com"
+                    className={`w-full h-11 px-3.5 rounded-lg border text-sm text-[#0B1B3B] bg-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB] ${
+                      errors.email ? 'border-red-500' : 'border-slate-300'
+                    }`}
+                  />
+                  {errors.email && (
+                    <p className="mt-1.5 text-xs text-red-700">{errors.email}</p>
+                  )}
+                </div>
+
+                {/* Password */}
+                <div>
+                  <label htmlFor="login-password" className="block text-sm font-medium text-[#0B1B3B] mb-1.5">
+                    Password
+                  </label>
+                  <input
+                    id="login-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (errors.password) setErrors((prev) => ({ ...prev, password: undefined }));
+                      if (authError) setAuthError('');
+                    }}
+                    placeholder="Enter your password"
+                    className={`w-full h-11 px-3.5 rounded-lg border text-sm text-[#0B1B3B] bg-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB] ${
+                      errors.password ? 'border-red-500' : 'border-slate-300'
+                    }`}
+                  />
+                  {errors.password && (
+                    <p className="mt-1.5 text-xs text-red-700">{errors.password}</p>
+                  )}
+                </div>
+
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="lg"
+                  fullWidth
+                  disabled={submitting || guestLoading}
+                >
+                  {submitting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Signing in...
+                    </>
+                  ) : (
+                    <>
+                      Sign In
+                      <ArrowRight className="w-4 h-4" />
+                    </>
+                  )}
+                </Button>
+              </form>
+
+              {!userId && (
+                <>
+                  <div className="relative flex items-center py-1">
+                    <div className="flex-1 border-t border-slate-200" />
+                    <span className="px-3 text-xs text-slate-400">or</span>
+                    <div className="flex-1 border-t border-slate-200" />
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="lg"
+                    fullWidth
+                    disabled={submitting || guestLoading}
+                    onClick={() => void handleGuestContinue()}
+                  >
+                    {guestLoading ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Starting guest session...
+                      </>
+                    ) : (
+                      <>
+                        <User className="w-4 h-4" />
+                        Continue as Guest Citizen
+                      </>
+                    )}
+                  </Button>
+                </>
               )}
             </div>
-
-            <Button type="submit" variant="primary" size="lg" fullWidth>
-              Continue as {role === UserRole.ADMIN ? 'Administrator' : 'Citizen'}
-              <ArrowRight className="w-4 h-4" />
-            </Button>
-          </form>
+          ) : null}
 
           <p className="mt-6 text-center text-sm text-slate-600">
             New to CivicLens?{' '}

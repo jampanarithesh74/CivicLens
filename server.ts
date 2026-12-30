@@ -127,12 +127,76 @@ function normalizeAnalysis(raw: unknown): AnalysisResponse {
   };
 }
 
+function readServerEnv(...keys: string[]): string {
+  for (const key of keys) {
+    const val = process.env[key];
+    if (typeof val === 'string' && val.trim().length > 0) {
+      return val.trim();
+    }
+  }
+  return '';
+}
+
+function sanitizeDatabaseId(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '(default)' || /^G-[A-Z0-9]+$/i.test(trimmed)) {
+    return undefined;
+  }
+  return trimmed;
+}
+
+function resolvePublicFirebaseConfig() {
+  const config = {
+    apiKey: readServerEnv('VITE_FIREBASE_API_KEY', 'FIREBASE_API_KEY'),
+    authDomain: readServerEnv('VITE_FIREBASE_AUTH_DOMAIN', 'FIREBASE_AUTH_DOMAIN'),
+    projectId: readServerEnv('VITE_FIREBASE_PROJECT_ID', 'FIREBASE_PROJECT_ID'),
+    storageBucket:
+      readServerEnv('VITE_FIREBASE_STORAGE_BUCKET', 'FIREBASE_STORAGE_BUCKET') || undefined,
+    messagingSenderId:
+      readServerEnv('VITE_FIREBASE_MESSAGING_SENDER_ID', 'FIREBASE_MESSAGING_SENDER_ID') ||
+      undefined,
+    appId: readServerEnv('VITE_FIREBASE_APP_ID', 'FIREBASE_APP_ID'),
+    firestoreDatabaseId: sanitizeDatabaseId(
+      readServerEnv('VITE_FIREBASE_DATABASE_ID', 'FIREBASE_DATABASE_ID'),
+    ),
+  };
+
+  const missingKeys: string[] = [];
+  if (!config.apiKey) missingKeys.push('VITE_FIREBASE_API_KEY');
+  if (!config.authDomain) missingKeys.push('VITE_FIREBASE_AUTH_DOMAIN');
+  if (!config.projectId) missingKeys.push('VITE_FIREBASE_PROJECT_ID');
+  if (!config.appId) missingKeys.push('VITE_FIREBASE_APP_ID');
+
+  return {
+    configured: missingKeys.length === 0,
+    missingKeys,
+    config: missingKeys.length === 0 ? config : null,
+  };
+}
+
 async function startServer() {
   const app = express();
   const port = Number(process.env.PORT) || 3000;
   const isProduction = process.env.NODE_ENV === 'production';
 
   app.use(express.json({ limit: '10mb' }));
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    const firebase = resolvePublicFirebaseConfig();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      firebaseConfigured: firebase.configured,
+      missingFirebaseKeys: firebase.missingKeys,
+    });
+  });
+
+  // Serves ONLY public Firebase web client config (never private secrets like GEMINI_API_KEY).
+  app.get('/api/firebase-config', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(resolvePublicFirebaseConfig());
+  });
 
   app.post('/api/analyze-issue', async (req: Request, res: Response) => {
     try {
@@ -157,6 +221,11 @@ async function startServer() {
 
       if (!base64Data || base64Data.length < 32) {
         res.status(400).json({ error: 'Uploaded image payload appears empty.' });
+        return;
+      }
+
+      if (base64Data.length > 6_000_000) {
+        res.status(413).json({ error: 'Image is too large for analysis. Please upload a smaller photo.' });
         return;
       }
 

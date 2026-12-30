@@ -56,7 +56,9 @@ export const AdminDashboardPage: React.FC = () => {
   const {
     issues,
     isLoading,
+    userName,
     updateIssueStatus,
+    updateIssueDepartment,
     clearAllIssues,
     departmentMapping,
     municipalCorporation,
@@ -157,13 +159,24 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
+  const handleDepartmentChange = async (issue: Issue, nextDepartment: string) => {
+    setAdminFeedback('');
+    if (nextDepartment === issue.department) return;
+    const result = await updateIssueDepartment(issue.id, nextDepartment);
+    if (result.ok) {
+      setAdminFeedback(`${issue.id} reassigned to ${nextDepartment}.`);
+    } else if (result.error) {
+      setAdminFeedback(result.error);
+    }
+  };
+
   return (
     <DashboardLayout
       portalLabel="Municipal Admin"
       breadcrumb="CivicLens / Admin Console"
       pageTitle="Operations Dashboard"
       navItems={ADMIN_NAV_ITEMS}
-      userName="Administrator"
+      userName={userName || 'Administrator'}
       userSubtitle="Admin Console"
       headerAction={
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
@@ -384,8 +397,7 @@ export const AdminDashboardPage: React.FC = () => {
                   Recent Complaints
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Filter by status or department. Choosing Resolved requires uploading an after photo.
-                  Demo mode allows status updates from anonymous sessions; deletions require an admin UID in <span className="font-mono">/admins/&#123;uid&#125;</span>.
+                  Filter by status or department. Reassign departments or update status below; choosing Resolved requires uploading an after photo.
                 </p>
               </div>
 
@@ -486,6 +498,28 @@ export const AdminDashboardPage: React.FC = () => {
                     <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
                       <div>
                         <label
+                          htmlFor={`mobile-dept-${issue.id}`}
+                          className="block text-[11px] font-medium text-slate-500 mb-1"
+                        >
+                          Assigned Department
+                        </label>
+                        <select
+                          id={`mobile-dept-${issue.id}`}
+                          value={issue.department}
+                          onChange={(e) => void handleDepartmentChange(issue, e.target.value)}
+                          className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm font-medium text-[#0B1B3B] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                        >
+                          {departmentOptions
+                            .filter((d) => d !== 'All')
+                            .map((dept) => (
+                              <option key={dept} value={dept}>
+                                {dept}
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label
                           htmlFor={`mobile-status-${issue.id}`}
                           className="block text-[11px] font-medium text-slate-500 mb-1"
                         >
@@ -495,7 +529,7 @@ export const AdminDashboardPage: React.FC = () => {
                           id={`mobile-status-${issue.id}`}
                           value={issue.status}
                           onChange={(e) =>
-                            handleStatusChange(issue, e.target.value as IssueStatus)
+                            void handleStatusChange(issue, e.target.value as IssueStatus)
                           }
                           className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm font-medium text-[#0B1B3B] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                         >
@@ -561,8 +595,24 @@ export const AdminDashboardPage: React.FC = () => {
                           </Link>
                           <p className="text-xs text-slate-500 truncate">{issue.location}</p>
                         </td>
-                        <td className="py-3.5 px-4 text-xs font-semibold text-[#0891B2] whitespace-nowrap">
-                          {issue.department}
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <label htmlFor={`dept-${issue.id}`} className="sr-only">
+                            Reassign department for {issue.id}
+                          </label>
+                          <select
+                            id={`dept-${issue.id}`}
+                            value={issue.department}
+                            onChange={(e) => void handleDepartmentChange(issue, e.target.value)}
+                            className="h-9 px-2.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-[#0891B2] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                          >
+                            {departmentOptions
+                              .filter((d) => d !== 'All')
+                              .map((dept) => (
+                                <option key={dept} value={dept}>
+                                  {dept}
+                                </option>
+                              ))}
+                          </select>
                         </td>
                         <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
                           {issue.category}

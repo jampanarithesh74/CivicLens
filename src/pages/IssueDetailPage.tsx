@@ -9,8 +9,9 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { useIssues } from '../context/IssuesContext';
+import { getAllKnownDepartments } from '../config/departments';
 import { ADMIN_NAV_ITEMS, CITIZEN_NAV_ITEMS } from '../data/navigation';
-import { IssueStatus, UserRole } from '../types/civic';
+import { IssueStatus } from '../types/civic';
 import { DashboardLayout } from '../components/layout/DashboardLayout';
 import { Card } from '../components/ui/Card';
 import { Button, ButtonLink } from '../components/ui/Button';
@@ -41,8 +42,10 @@ export const IssueDetailPage: React.FC = () => {
     isLoading,
     toggleUpvote,
     updateIssueStatus,
+    updateIssueDepartment,
     reopenIssue,
-    activeRole,
+    isAdmin,
+    departmentMapping,
     userName: storedUserName,
   } = useIssues();
 
@@ -54,11 +57,16 @@ export const IssueDetailPage: React.FC = () => {
   const [reopenReason, setReopenReason] = useState('');
   const [feedback, setFeedback] = useState<string>('');
 
-  const isAdmin = activeRole === UserRole.ADMIN;
   const navItems = isAdmin ? ADMIN_NAV_ITEMS : CITIZEN_NAV_ITEMS;
   const portalLabel = isAdmin ? 'Municipal Admin' : 'Citizen Portal';
-  const userName = isAdmin ? 'Administrator' : storedUserName || 'Citizen';
+  const userName = isAdmin ? storedUserName || 'Administrator' : storedUserName || 'Citizen';
   const userSubtitle = isAdmin ? 'Admin Console' : 'Citizen Profile';
+  const departmentOptions = Array.from(
+    new Set([
+      ...getAllKnownDepartments(departmentMapping),
+      ...(issue?.department ? [issue.department] : []),
+    ]),
+  );
 
   if (isLoading && !issue) {
     return (
@@ -129,10 +137,25 @@ export const IssueDetailPage: React.FC = () => {
 
   const handleReopenSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    await reopenIssue(issue.id, reopenReason);
-    setReopenReason('');
-    setShowReopenForm(false);
-    setFeedback('Issue reopened and returned to Pending review.');
+    setFeedback('');
+    const result = await reopenIssue(issue.id, reopenReason);
+    if (result.ok) {
+      setReopenReason('');
+      setShowReopenForm(false);
+      setFeedback('Issue reopened and returned to Pending review.');
+    } else if (result.error) {
+      setFeedback(result.error);
+    }
+  };
+
+  const handleDepartmentChange = async (nextDepartment: string) => {
+    setFeedback('');
+    const result = await updateIssueDepartment(issue.id, nextDepartment);
+    if (result.ok) {
+      setFeedback(`Department updated to ${nextDepartment}.`);
+    } else if (result.error) {
+      setFeedback(result.error);
+    }
   };
 
   return (
@@ -292,34 +315,56 @@ export const IssueDetailPage: React.FC = () => {
             </form>
           )}
 
-          {/* Admin status change strip */}
-          <div className="mt-5 pt-5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-[#0B1B3B]">Admin Status Controls</p>
-              <p className="text-xs text-slate-500">
-                Marking an issue Resolved requires uploading an after photo.
-              </p>
+          {/* Admin status & department change strip — strictly hidden from citizens */}
+          {isAdmin && (
+            <div className="mt-5 pt-5 border-t border-slate-100 flex flex-col gap-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold text-[#0B1B3B]">Admin Status Controls</p>
+                  <p className="text-xs text-slate-500">
+                    Marking an issue Resolved requires uploading an after photo.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0 w-full sm:w-auto">
+                  {[IssueStatus.PENDING, IssueStatus.IN_PROGRESS, IssueStatus.RESOLVED].map((status) => {
+                    const active = issue.status === status;
+                    return (
+                      <button
+                        key={status}
+                        type="button"
+                        onClick={() => void handleStatusSelect(status)}
+                        className={`flex-1 sm:flex-none min-h-[44px] sm:min-h-[34px] px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                          active
+                            ? 'bg-white text-[#0B1B3B] shadow-sm'
+                            : 'text-slate-600 hover:text-[#0B1B3B]'
+                        }`}
+                      >
+                        {status}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <label htmlFor="detail-admin-dept" className="text-xs font-semibold text-[#0B1B3B]">
+                  Assigned Department
+                </label>
+                <select
+                  id="detail-admin-dept"
+                  value={issue.department}
+                  onChange={(e) => void handleDepartmentChange(e.target.value)}
+                  className="w-full sm:w-72 h-11 sm:h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-medium text-[#0B1B3B] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                >
+                  {departmentOptions.map((dept) => (
+                    <option key={dept} value={dept}>
+                      {dept}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0 w-full sm:w-auto">
-              {[IssueStatus.PENDING, IssueStatus.IN_PROGRESS, IssueStatus.RESOLVED].map((status) => {
-                const active = issue.status === status;
-                return (
-                  <button
-                    key={status}
-                    type="button"
-                    onClick={() => handleStatusSelect(status)}
-                    className={`flex-1 sm:flex-none min-h-[44px] sm:min-h-[34px] px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                      active
-                        ? 'bg-white text-[#0B1B3B] shadow-sm'
-                        : 'text-slate-600 hover:text-[#0B1B3B]'
-                    }`}
-                  >
-                    {status}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          )}
 
           {feedback && (
             <p className="mt-3 text-xs font-medium text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg px-3 py-2">

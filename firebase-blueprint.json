@@ -1,8 +1,44 @@
 {
   "entities": {
+    "UserProfile": {
+      "title": "Private User Profile",
+      "description": "Private account details (name, phone number, email) strictly readable and writable only by the owning user. Never exposed on public issues.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 30
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "fullName", "phone", "email", "createdAt", "updatedAt"]
+    },
     "Issue": {
       "title": "Civic Issue",
-      "description": "Public civic infrastructure issue metadata stored without embedded base64 photos.",
+      "description": "Public civic infrastructure issue metadata stored without embedded base64 photos or private user PII (no real names, phone numbers, or emails).",
       "type": "object",
       "properties": {
         "id": {
@@ -86,8 +122,7 @@
         },
         "reportedBy": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 80
+          "enum": ["Citizen", "Guest Citizen", "Registered Citizen"]
         },
         "reportedByUid": {
           "type": "string",
@@ -166,7 +201,7 @@
     },
     "IssuePhoto": {
       "title": "Issue Photo Document",
-      "description": "Compressed before or after photo stored separately from issue metadata and strictly under 1 MB.",
+      "description": "Compressed before or after photo stored separately from issue metadata and strictly under 1 MB. After photos may only be written or deleted by admins.",
       "type": "object",
       "properties": {
         "issueId": {
@@ -261,7 +296,7 @@
     },
     "AdminRecord": {
       "title": "Admin Allowlist Record",
-      "description": "Server/console-managed marker document granting administrator privileges to a UID.",
+      "description": "Console/Admin-SDK-managed marker document granting administrator privileges to a UID. Read-only for the matching UID; no client writes.",
       "type": "object",
       "properties": {
         "grantedAt": {
@@ -273,9 +308,21 @@
     }
   },
   "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile containing name, phone number, and email. Never readable by other users."
+    },
+    "/users/{uid}/upvotes/{issueId}": {
+      "schema": { "$ref": "#/entities/UserUpvoteRef" },
+      "description": "Private user-scoped upvote index mirroring /issues/{issueId}/upvotes/{uid}."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin allowlist managed only via Firebase Console or Admin SDK. Users may only read their own document."
+    },
     "/issues/{issueId}": {
       "schema": { "$ref": "#/entities/Issue" },
-      "description": "Compact civic issue metadata documents queried in real time."
+      "description": "Compact civic issue metadata documents queried in real time without PII."
     },
     "/issues/{issueId}/photos/{photoKind}": {
       "schema": { "$ref": "#/entities/IssuePhoto" },
@@ -284,14 +331,6 @@
     "/issues/{issueId}/upvotes/{uid}": {
       "schema": { "$ref": "#/entities/IssueUpvote" },
       "description": "One document per user per issue enforcing single-upvote uniqueness."
-    },
-    "/users/{uid}/upvotes/{issueId}": {
-      "schema": { "$ref": "#/entities/UserUpvoteRef" },
-      "description": "Private user-scoped upvote index mirroring /issues/{issueId}/upvotes/{uid}."
-    },
-    "/admins/{adminId}": {
-      "schema": { "$ref": "#/entities/AdminRecord" },
-      "description": "Locked allowlist collection managed only via Firebase Console or Admin SDK."
     }
   }
 }

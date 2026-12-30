@@ -1,7 +1,7 @@
 import React from 'react';
 import { AlertTriangle, ExternalLink, RefreshCw, WifiOff, X } from 'lucide-react';
 import { useIssues } from '../../context/IssuesContext';
-import { firebaseConfig } from '../../lib/firebase';
+import { getFirebaseProjectId } from '../../lib/firebase';
 import { Button } from './Button';
 
 export const SyncStatusBanner: React.FC<{ className?: string }> = ({ className = '' }) => {
@@ -9,8 +9,9 @@ export const SyncStatusBanner: React.FC<{ className?: string }> = ({ className =
 
   if (!isOffline && !syncError) return null;
 
-  const authProvidersUrl = firebaseConfig.projectId
-    ? `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/providers`
+  const projectId = getFirebaseProjectId();
+  const authProvidersUrl = projectId
+    ? `https://console.firebase.google.com/project/${projectId}/authentication/providers`
     : 'https://console.firebase.google.com/';
 
   return (

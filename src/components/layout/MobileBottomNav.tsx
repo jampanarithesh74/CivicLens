@@ -2,11 +2,10 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { Compass, FilePlus2, Home, LayoutDashboard } from 'lucide-react';
 import { useIssues } from '../../context/IssuesContext';
-import { UserRole } from '../../types/civic';
 
 export const MobileBottomNav: React.FC = () => {
-  const { activeRole } = useIssues();
-  const dashboardPath = activeRole === UserRole.ADMIN ? '/admin' : '/citizen';
+  const { isAdmin } = useIssues();
+  const dashboardPath = isAdmin ? '/admin' : '/citizen';
 
   const items = [
     { label: 'Home', to: '/', icon: Home, end: true },

@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { IssuesProvider } from './context/IssuesContext';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
+import { RequireAdmin } from './components/auth/RequireAdmin';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
@@ -42,7 +43,14 @@ export default function App() {
             <Route path="/citizen" element={<CitizenDashboardPage />} />
             <Route path="/citizen/report" element={<ReportIssuePage />} />
             <Route path="/citizen/explore" element={<ExploreIssuesPage />} />
-            <Route path="/admin" element={<AdminDashboardPage />} />
+            <Route
+              path="/admin"
+              element={
+                <RequireAdmin>
+                  <AdminDashboardPage />
+                </RequireAdmin>
+              }
+            />
             <Route path="/issues/:id" element={<IssueDetailPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>

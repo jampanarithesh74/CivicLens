@@ -1,5 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInAnonymously, type User } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  EmailAuthProvider,
+  linkWithCredential,
+  onAuthStateChanged,
+  signInAnonymously,
+  signInWithEmailAndPassword,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   collection,
   doc,
@@ -9,6 +18,8 @@ import {
   onSnapshot,
   query,
   serverTimestamp,
+  setDoc,
+  updateDoc,
   where,
   writeBatch,
   type Timestamp,
@@ -20,6 +31,7 @@ import {
   IssueStatus,
   NewIssueInput,
   TimelineEvent,
+  UserProfile,
   UserRole,
 } from '../types/civic';
 import { CATEGORY_IMAGES } from '../data/catalog';
@@ -33,14 +45,18 @@ import {
   resolveDepartment,
 } from '../config/departments';
 import {
-  auth,
   buildFirestoreErrorInfo,
-  db,
-  firebaseConfig,
+  ensureFirebaseInitialized,
+  getDb,
+  getFirebaseAuth,
+  getFirebaseConfigErrorMessage,
+  getFirebaseProjectId,
+  isFirebaseReady,
   isOfflineError,
   OperationType,
   testFirestoreConnection,
 } from '../lib/firebase';
+import { formatAuthError, isAuthSetupError } from '../utils/authErrors';
 import {
   compressDataUrlForFirestore,
   formatCoordinates,
@@ -49,11 +65,11 @@ import {
   getDistanceMeters,
 } from '../utils/geo';
 
-// Local UI preferences only (issue storage lives strictly in Cloud Firestore).
-const ROLE_STORAGE_KEY = 'civiclens_active_role_clean_v3';
-const USER_NAME_STORAGE_KEY = 'civiclens_user_name_clean_v3';
+// Local UI preferences only (no roles, user PII, or issues stored in localStorage).
 const DEPT_MAP_STORAGE_KEY = 'civiclens_dept_map_v1';
 const CORP_STORAGE_KEY = 'civiclens_municipality_v1';
+const LEGACY_ROLE_STORAGE_KEY = 'civiclens_active_role_clean_v3';
+const LEGACY_NAME_STORAGE_KEY = 'civiclens_user_name_clean_v3';
 
 const MAX_PHOTO_DOC_BYTES = 750_000;
 
@@ -66,6 +82,20 @@ interface StatusUpdateOptions {
   afterImageUrl?: string;
   note?: string;
   actor?: string;
+}
+
+interface RegisterInput {
+  fullName: string;
+  phone: string;
+  email: string;
+  password: string;
+}
+
+interface AuthActionResult {
+  ok: boolean;
+  isAdmin?: boolean;
+  linkedGuest?: boolean;
+  error?: string;
 }
 
 interface RawFirestoreIssue {
@@ -104,6 +134,12 @@ interface RawFirestoreIssue {
 
 interface IssuesContextValue {
   issues: Issue[];
+  authReady: boolean;
+  adminCheckDone: boolean;
+  isAdmin: boolean;
+  isGuest: boolean;
+  userEmail: string | null;
+  userProfile: UserProfile | null;
   activeRole: UserRole;
   userName: string;
   userId: string | null;
@@ -113,8 +149,10 @@ interface IssuesContextValue {
   needsAnonymousAuthSetup: boolean;
   departmentMapping: CategoryDepartmentMap;
   municipalCorporation: MunicipalCorporation;
-  setActiveRole: (role: UserRole) => void;
-  setUserName: (name: string) => void;
+  continueAsGuest: () => Promise<AuthActionResult>;
+  signInWithEmail: (email: string, password: string) => Promise<AuthActionResult>;
+  registerWithEmail: (input: RegisterInput) => Promise<AuthActionResult>;
+  signOutUser: () => Promise<void>;
   setMunicipalCorporation: (corp: MunicipalCorporation) => void;
   updateDepartmentRule: (category: IssueCategory, rule: DepartmentRule) => void;
   resetDepartmentMapping: () => void;
@@ -130,7 +168,11 @@ interface IssuesContextValue {
     nextStatus: IssueStatus,
     options?: StatusUpdateOptions,
   ) => Promise<{ ok: boolean; error?: string }>;
-  reopenIssue: (id: string, reason?: string) => Promise<void>;
+  updateIssueDepartment: (
+    id: string,
+    nextDepartment: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
+  reopenIssue: (id: string, reason?: string) => Promise<{ ok: boolean; error?: string }>;
   findNearbyDuplicate: (
     category: IssueCategory,
     lat: number,
@@ -141,23 +183,6 @@ interface IssuesContextValue {
 }
 
 const IssuesContext = createContext<IssuesContextValue | undefined>(undefined);
-
-function loadInitialRole(): UserRole {
-  try {
-    const raw = window.localStorage.getItem(ROLE_STORAGE_KEY);
-    return raw === UserRole.ADMIN ? UserRole.ADMIN : UserRole.CITIZEN;
-  } catch {
-    return UserRole.CITIZEN;
-  }
-}
-
-function loadInitialUserName(): string {
-  try {
-    return window.localStorage.getItem(USER_NAME_STORAGE_KEY) || '';
-  } catch {
-    return '';
-  }
-}
 
 function loadInitialDeptMap(): CategoryDepartmentMap {
   try {
@@ -180,39 +205,34 @@ function loadInitialCorporation(): MunicipalCorporation {
   }
 }
 
-function isAnonymousAuthDisabledError(error: unknown): boolean {
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error
-      ? String((error as { code?: unknown }).code || '').toLowerCase()
-      : '';
-  const raw = error instanceof Error ? error.message : String(error);
-  const lower = `${code} ${raw}`.toLowerCase();
-  return (
-    lower.includes('auth/operation-not-allowed') ||
-    lower.includes('auth/admin-restricted-operation') ||
-    lower.includes('auth/configuration-not-found')
-  );
+function clearLegacyLocalAuthKeys(): void {
+  try {
+    window.localStorage.removeItem(LEGACY_ROLE_STORAGE_KEY);
+    window.localStorage.removeItem(LEGACY_NAME_STORAGE_KEY);
+  } catch {
+    // Ignore storage cleanup errors
+  }
 }
 
 function formatUserFriendlyFirebaseError(error: unknown, fallback: string): string {
   const raw = error instanceof Error ? error.message : String(error);
   const lower = raw.toLowerCase();
 
-  if (isAnonymousAuthDisabledError(error)) {
-    const projectLabel = firebaseConfig.projectId ? ` (${firebaseConfig.projectId})` : '';
-    return `Firebase Anonymous Authentication is not enabled yet${projectLabel}. Open Firebase Console → Authentication (click "Get started" if shown) → Sign-in method → enable Anonymous and save, then click Retry.`;
+  const projectId = getFirebaseProjectId();
+  if (isAuthSetupError(error)) {
+    return formatAuthError(error, 'guest', projectId);
   }
   if (lower.includes('quota exceeded')) {
     return 'Firestore daily quota has been exceeded. It resets daily at midnight Pacific.';
   }
   if (lower.includes('auth/network-request-failed')) {
-    return 'Could not reach Firebase Authentication (network-request-failed). Check your internet connection or any ad-blocker/firewall blocking googleapis.com, then click Retry.';
+    return formatAuthError(error, 'login', projectId);
   }
   if (isOfflineError(error)) {
     return 'Unable to reach Cloud Firestore. Check your internet connection and tap Retry.';
   }
   if (lower.includes('permission-denied') || lower.includes('missing or insufficient permissions')) {
-    return 'Permission denied by Firestore security rules. Make sure you are signed in and rules are deployed.';
+    return 'Permission denied by Firestore security rules. Make sure your account has access to this action.';
   }
   return fallback;
 }
@@ -233,11 +253,44 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
   return clean as T;
 }
 
+async function checkAdminDoc(uid: string): Promise<boolean> {
+  const firestoreDb = getDb();
+  if (!firestoreDb) return false;
+  try {
+    const snap = await getDoc(doc(firestoreDb, 'admins', uid));
+    return snap.exists();
+  } catch {
+    return false;
+  }
+}
+
+async function fetchUserProfile(uid: string): Promise<UserProfile | null> {
+  const firestoreDb = getDb();
+  if (!firestoreDb) return null;
+  try {
+    const snap = await getDoc(doc(firestoreDb, 'users', uid));
+    if (!snap.exists()) return null;
+    const data = snap.data() as Partial<UserProfile>;
+    if (!data.fullName || !data.email) return null;
+    return {
+      uid,
+      fullName: data.fullName,
+      phone: data.phone || '',
+      email: data.email,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [rawIssues, setRawIssues] = useState<RawFirestoreIssue[]>([]);
   const [upvotedIds, setUpvotedIds] = useState<Set<string>>(new Set());
   const [user, setUser] = useState<User | null>(null);
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [adminCheckDone, setAdminCheckDone] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [issuesLoaded, setIssuesLoaded] = useState(false);
   const [syncAttempt, setSyncAttempt] = useState(0);
 
@@ -247,8 +300,6 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [syncError, setSyncError] = useState<string | null>(null);
   const [needsAnonymousAuthSetup, setNeedsAnonymousAuthSetup] = useState(false);
 
-  const [activeRole, setActiveRoleState] = useState<UserRole>(loadInitialRole);
-  const [userName, setUserNameState] = useState<string>(loadInitialUserName);
   const [departmentMapping, setDepartmentMapping] = useState<CategoryDepartmentMap>(loadInitialDeptMap);
   const [municipalCorporation, setMunicipalCorporationState] =
     useState<MunicipalCorporation>(loadInitialCorporation);
@@ -256,6 +307,11 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const photoCacheRef = useRef<Map<string, string>>(new Map());
   const inflightPhotosRef = useRef<Map<string, Promise<string | null>>>(new Map());
   const pendingUpvotesRef = useRef<Set<string>>(new Set());
+
+  // Clean up any legacy client-side role/name keys from earlier prototypes
+  useEffect(() => {
+    clearLegacyLocalAuthKeys();
+  }, []);
 
   // Track browser online/offline transitions
   useEffect(() => {
@@ -275,7 +331,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, []);
 
-  // Persist local UI preferences (not issues)
+  // Persist local UI preferences (not issues, roles, or user PII)
   useEffect(() => {
     try {
       window.localStorage.setItem(DEPT_MAP_STORAGE_KEY, JSON.stringify(departmentMapping));
@@ -284,78 +340,92 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [departmentMapping]);
 
-  // Sign in anonymously so every user has a verified Firebase Auth UID
+  // Observe Firebase Auth state without auto-signing in on logout.
+  // Supports both build-time VITE_FIREBASE_* and runtime /api/firebase-config secrets.
   useEffect(() => {
     let active = true;
-    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+    let unsubscribe: (() => void) | null = null;
+
+    const bootstrap = async () => {
+      const ready = await ensureFirebaseInitialized(syncAttempt > 0);
       if (!active) return;
 
-      if (currentUser) {
-        setUser(currentUser);
-        setNeedsAnonymousAuthSetup(false);
+      const firebaseAuth = getFirebaseAuth();
+      if (!ready || !firebaseAuth) {
+        setUser(null);
+        setUserProfile(null);
+        setIsAdmin(false);
+        setAdminCheckDone(true);
         setAuthReady(true);
-        const conn = await testFirestoreConnection();
-        if (active) {
-          setIsOffline(conn.offline);
-        }
+        setRawIssues([]);
+        setUpvotedIds(new Set());
+        setIssuesLoaded(true);
+        setSyncError(getFirebaseConfigErrorMessage());
         return;
       }
 
-      try {
-        const cred = await signInAnonymously(auth);
+      setSyncError((prev) => (prev?.startsWith('Firebase is not configured') ? null : prev));
+
+      unsubscribe = onAuthStateChanged(firebaseAuth, async (currentUser) => {
         if (!active) return;
-        setUser(cred.user);
-        setNeedsAnonymousAuthSetup(false);
-        setIsOffline(false);
-        setSyncError(null);
-      } catch (err) {
-        if (!active) return;
-        const disabled = isAnonymousAuthDisabledError(err);
-        const offline = isOfflineError(err);
-        if (disabled) {
-          setNeedsAnonymousAuthSetup(true);
-          console.warn(
-            `CivicLens: Anonymous authentication is disabled in Firebase project "${firebaseConfig.projectId}". Enable it in Firebase Console > Authentication > Sign-in method.`,
-          );
-        } else if (offline) {
-          setIsOffline(true);
-          console.warn(
-            'CivicLens: Network request to Firebase Authentication failed. Check your connection or ad-blocker/firewall settings, then click Retry.',
-          );
-        } else {
-          console.error('Anonymous auth error:', err);
-        }
-        setSyncError(
-          formatUserFriendlyFirebaseError(
-            err,
-            'Could not start an anonymous CivicLens session. Tap Retry to reconnect.',
-          ),
-        );
-      } finally {
-        if (active) {
+
+        if (!currentUser) {
+          setUser(null);
+          setUserProfile(null);
+          setIsAdmin(false);
+          setAdminCheckDone(true);
           setAuthReady(true);
+          setRawIssues([]);
+          setUpvotedIds(new Set());
+          setIssuesLoaded(true);
+          return;
         }
-      }
-    });
+
+        setUser(currentUser);
+        setNeedsAnonymousAuthSetup(false);
+        setAdminCheckDone(false);
+        setIssuesLoaded(false);
+        setAuthReady(true);
+
+        const [conn, adminFlag, profile] = await Promise.all([
+          testFirestoreConnection(),
+          checkAdminDoc(currentUser.uid),
+          currentUser.isAnonymous ? Promise.resolve(null) : fetchUserProfile(currentUser.uid),
+        ]);
+
+        if (!active) return;
+        setIsOffline(conn.offline);
+        setIsAdmin(adminFlag);
+        setUserProfile(profile);
+        setAdminCheckDone(true);
+      });
+    };
+
+    void bootstrap();
 
     return () => {
       active = false;
-      unsubscribe();
+      unsubscribe?.();
     };
   }, [syncAttempt]);
 
-  // Real-time Firestore listener for all public civic issues (metadata only)
   const uid = user?.uid ?? null;
+  const isGuest = Boolean(user?.isAnonymous);
+  const userEmail = user?.email ?? userProfile?.email ?? null;
+  const activeRole: UserRole = isAdmin ? UserRole.ADMIN : UserRole.CITIZEN;
+  const userName = isAdmin
+    ? userProfile?.fullName || userEmail?.split('@')[0] || 'Administrator'
+    : userProfile?.fullName || (isGuest ? 'Guest Citizen' : userEmail?.split('@')[0] || '');
+
+  // Real-time Firestore listener for all public civic issues (metadata only)
   useEffect(() => {
-    if (!authReady || !uid) {
-      if (authReady && !uid) {
-        setIssuesLoaded(true);
-      }
+    const firestoreDb = getDb();
+    if (!authReady || !uid || !firestoreDb) {
       return;
     }
 
     const issuesQuery = query(
-      collection(db, 'issues'),
+      collection(firestoreDb, 'issues'),
       where('status', 'in', [
         IssueStatus.PENDING,
         IssueStatus.IN_PROGRESS,
@@ -414,13 +484,14 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Real-time single listener for the current user's upvoted issue IDs
   useEffect(() => {
-    if (!authReady || !uid) {
+    const firestoreDb = getDb();
+    if (!authReady || !uid || !firestoreDb) {
       setUpvotedIds(new Set());
       return;
     }
 
     const upvotesQuery = query(
-      collection(db, 'users', uid, 'upvotes'),
+      collection(firestoreDb, 'users', uid, 'upvotes'),
       where('userId', '==', uid),
       limit(200),
     );
@@ -504,16 +575,18 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const existingPromise = inflightPhotosRef.current.get(cacheKey);
       if (existingPromise) return existingPromise;
 
-      const currentUid = auth.currentUser?.uid;
-      if (!currentUid) return null;
+      const currentAuth = getFirebaseAuth();
+      const currentDb = getDb();
+      const currentUid = currentAuth?.currentUser?.uid;
+      if (!currentUid || !currentDb) return null;
 
       const fetchPromise = (async () => {
         const photoPath = `issues/${issueId}/photos/${kind}`;
         try {
-          const snap = await getDoc(doc(db, 'issues', issueId, 'photos', kind));
+          const snap = await getDoc(doc(currentDb, 'issues', issueId, 'photos', kind));
           if (!snap.exists()) return null;
           const data = snap.data() as { dataUrl?: string };
-          if (typeof data.dataUrl === 'string' && data.dataUrl.startsWith('data:image/')) {
+          if (typeof data.dataUrl === 'string' && data.dataUrl.length > 0) {
             photoCacheRef.current.set(cacheKey, data.dataUrl);
             return data.dataUrl;
           }
@@ -533,22 +606,182 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [],
   );
 
-  const setActiveRole = useCallback((role: UserRole) => {
-    setActiveRoleState(role);
+  // Auth actions
+  const continueAsGuest = useCallback(async (): Promise<AuthActionResult> => {
+    const ready = await ensureFirebaseInitialized();
+    const firebaseAuth = getFirebaseAuth();
+    if (!ready || !firebaseAuth) {
+      const message = getFirebaseConfigErrorMessage();
+      setSyncError(message);
+      return { ok: false, error: message };
+    }
+    setSyncError(null);
+    const projectId = getFirebaseProjectId();
     try {
-      window.localStorage.setItem(ROLE_STORAGE_KEY, role);
-    } catch {
-      // Ignore
+      const cred = await signInAnonymously(firebaseAuth);
+      setUser(cred.user);
+      setNeedsAnonymousAuthSetup(false);
+      setIsOffline(false);
+      const adminFlag = await checkAdminDoc(cred.user.uid);
+      setIsAdmin(adminFlag);
+      setAdminCheckDone(true);
+      return { ok: true, isAdmin: adminFlag };
+    } catch (error) {
+      if (isAuthSetupError(error)) {
+        setNeedsAnonymousAuthSetup(true);
+        console.warn(
+          `CivicLens: Anonymous authentication is disabled in Firebase project "${projectId}". Enable it in Firebase Console > Authentication > Sign-in method.`,
+        );
+      } else if (isOfflineError(error)) {
+        setIsOffline(true);
+      }
+      const message = formatAuthError(error, 'guest', projectId);
+      setSyncError(message);
+      return { ok: false, error: message };
     }
   }, []);
 
-  const setUserName = useCallback((name: string) => {
-    const trimmed = name.trim();
-    setUserNameState(trimmed);
+  const signInWithEmail = useCallback(
+    async (email: string, password: string): Promise<AuthActionResult> => {
+      const ready = await ensureFirebaseInitialized();
+      const firebaseAuth = getFirebaseAuth();
+      if (!ready || !firebaseAuth) {
+        const message = getFirebaseConfigErrorMessage();
+        setSyncError(message);
+        return { ok: false, error: message };
+      }
+      setSyncError(null);
+      const projectId = getFirebaseProjectId();
+      try {
+        const cred = await signInWithEmailAndPassword(firebaseAuth, email.trim(), password);
+        setUser(cred.user);
+        setNeedsAnonymousAuthSetup(false);
+        setIsOffline(false);
+        const [adminFlag, profile] = await Promise.all([
+          checkAdminDoc(cred.user.uid),
+          fetchUserProfile(cred.user.uid),
+        ]);
+        setIsAdmin(adminFlag);
+        setUserProfile(profile);
+        setAdminCheckDone(true);
+        return { ok: true, isAdmin: adminFlag };
+      } catch (error) {
+        if (isOfflineError(error)) {
+          setIsOffline(true);
+        }
+        return {
+          ok: false,
+          error: formatAuthError(error, 'login', projectId),
+        };
+      }
+    },
+    [],
+  );
+
+  const registerWithEmail = useCallback(
+    async (input: RegisterInput): Promise<AuthActionResult> => {
+      const ready = await ensureFirebaseInitialized();
+      const firebaseAuth = getFirebaseAuth();
+      const firestoreDb = getDb();
+      if (!ready || !firebaseAuth || !firestoreDb) {
+        const message = getFirebaseConfigErrorMessage();
+        setSyncError(message);
+        return { ok: false, error: message };
+      }
+      setSyncError(null);
+      const projectId = getFirebaseProjectId();
+      const normalizedEmail = input.email.trim().toLowerCase();
+      const trimmedName = input.fullName.trim().slice(0, 100);
+      const trimmedPhone = input.phone.trim().slice(0, 30);
+      const currentUser = firebaseAuth.currentUser;
+      const linkingGuest = Boolean(currentUser && currentUser.isAnonymous);
+
+      try {
+        let resolvedUser: User;
+        if (linkingGuest && currentUser) {
+          const credential = EmailAuthProvider.credential(normalizedEmail, input.password);
+          const linked = await linkWithCredential(currentUser, credential);
+          resolvedUser = linked.user;
+        } else {
+          const created = await createUserWithEmailAndPassword(
+            firebaseAuth,
+            normalizedEmail,
+            input.password,
+          );
+          resolvedUser = created.user;
+        }
+
+        // Save name, phone, and email ONLY in private /users/{uid} — never on public issues.
+        const profileRef = doc(firestoreDb, 'users', resolvedUser.uid);
+        const existingProfile = await getDoc(profileRef);
+        if (existingProfile.exists()) {
+          await updateDoc(profileRef, {
+            fullName: trimmedName,
+            phone: trimmedPhone,
+            email: normalizedEmail,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(profileRef, {
+            uid: resolvedUser.uid,
+            fullName: trimmedName,
+            phone: trimmedPhone,
+            email: normalizedEmail,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        const savedProfile: UserProfile = {
+          uid: resolvedUser.uid,
+          fullName: trimmedName,
+          phone: trimmedPhone,
+          email: normalizedEmail,
+        };
+
+        const adminFlag = await checkAdminDoc(resolvedUser.uid);
+        setUser(resolvedUser);
+        setUserProfile(savedProfile);
+        setIsAdmin(adminFlag);
+        setAdminCheckDone(true);
+        setNeedsAnonymousAuthSetup(false);
+        setIsOffline(false);
+
+        return { ok: true, linkedGuest: linkingGuest, isAdmin: adminFlag };
+      } catch (error) {
+        if (isOfflineError(error)) {
+          setIsOffline(true);
+        }
+        return {
+          ok: false,
+          error: formatAuthError(
+            error,
+            linkingGuest ? 'link' : 'register',
+            projectId,
+          ),
+        };
+      }
+    },
+    [],
+  );
+
+  const signOutUser = useCallback(async () => {
+    const firebaseAuth = getFirebaseAuth();
     try {
-      window.localStorage.setItem(USER_NAME_STORAGE_KEY, trimmed);
-    } catch {
-      // Ignore
+      if (firebaseAuth) {
+        await signOut(firebaseAuth);
+      }
+    } finally {
+      photoCacheRef.current.clear();
+      clearLegacyLocalAuthKeys();
+      setUser(null);
+      setUserProfile(null);
+      setIsAdmin(false);
+      setAdminCheckDone(true);
+      setRawIssues([]);
+      setUpvotedIds(new Set());
+      setSyncError(isFirebaseReady() ? null : getFirebaseConfigErrorMessage());
+      setNeedsAnonymousAuthSetup(false);
     }
   }, []);
 
@@ -585,25 +818,39 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const ensureAuthenticatedUid = useCallback(async (): Promise<string> => {
-    if (auth.currentUser?.uid) return auth.currentUser.uid;
-    const cred = await signInAnonymously(auth);
+    const ready = await ensureFirebaseInitialized();
+    const firebaseAuth = getFirebaseAuth();
+    if (!ready || !firebaseAuth) {
+      throw new Error(getFirebaseConfigErrorMessage());
+    }
+    if (firebaseAuth.currentUser?.uid) return firebaseAuth.currentUser.uid;
+    const cred = await signInAnonymously(firebaseAuth);
     setUser(cred.user);
+    setNeedsAnonymousAuthSetup(false);
     return cred.user.uid;
   }, []);
 
   const addIssue = useCallback(
     async (input: NewIssueInput): Promise<Issue> => {
+      const ready = await ensureFirebaseInitialized();
+      const firebaseAuth = getFirebaseAuth();
+      const firestoreDb = getDb();
+      if (!ready || !firebaseAuth || !firestoreDb) {
+        const msg = getFirebaseConfigErrorMessage();
+        setSyncError(msg);
+        throw new Error(msg);
+      }
       setSyncError(null);
       let activeUid: string;
       try {
         activeUid = await ensureAuthenticatedUid();
       } catch (err) {
-        if (isAnonymousAuthDisabledError(err)) {
+        if (isAuthSetupError(err)) {
           setNeedsAnonymousAuthSetup(true);
         }
         const msg = formatUserFriendlyFirebaseError(
           err,
-          'Unable to authenticate session before submitting. Tap Retry and try again.',
+          'Please sign in or continue as a guest before submitting a report.',
         );
         setSyncError(msg);
         throw new Error(msg);
@@ -614,7 +861,10 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const id = `CL-${Date.now().toString(36).slice(-3).toUpperCase()}${suffix}`;
       const dateLabel = formatReadableDate(now);
       const timestamp = input.capturedAt || formatReadableTimestamp(now);
-      const reporter = (input.reportedBy?.trim() || userName || 'Citizen').slice(0, 80);
+      // Public issues NEVER store real names, emails, or phone numbers.
+      const reporterLabel = firebaseAuth.currentUser?.isAnonymous
+        ? 'Guest Citizen'
+        : 'Registered Citizen';
       const department = (
         input.department?.trim() ||
         resolveDepartment(input.category, municipalCorporation, departmentMapping)
@@ -625,7 +875,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         status: IssueStatus.PENDING,
         label: 'Reported',
         timestamp,
-        actor: reporter,
+        actor: 'Citizen',
         note: `Assigned to ${department}. ${
           input.captureSource === 'camera' && input.locationVerified
             ? 'Captured in-app with verified GPS.'
@@ -674,7 +924,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         lat: input.lat,
         lng: input.lng,
         coordinates: formatCoordinates(input.lat, input.lng),
-        reportedBy: reporter,
+        reportedBy: reporterLabel,
         reportedByUid: activeUid,
         reportedDate: dateLabel,
         updatedDate: dateLabel,
@@ -688,10 +938,10 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         timeline: [initialEvent],
       });
 
-      const batch = writeBatch(db);
-      const issueRef = doc(db, 'issues', id);
-      const issueUpvoteRef = doc(db, 'issues', id, 'upvotes', activeUid);
-      const userUpvoteRef = doc(db, 'users', activeUid, 'upvotes', id);
+      const batch = writeBatch(firestoreDb);
+      const issueRef = doc(firestoreDb, 'issues', id);
+      const issueUpvoteRef = doc(firestoreDb, 'issues', id, 'upvotes', activeUid);
+      const userUpvoteRef = doc(firestoreDb, 'users', activeUid, 'upvotes', id);
 
       batch.set(issueRef, issueDocData);
       batch.set(issueUpvoteRef, {
@@ -706,7 +956,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
 
       if (isUploadedDataUrl && compressedBeforePhoto) {
-        const photoRef = doc(db, 'issues', id, 'photos', 'before');
+        const photoRef = doc(firestoreDb, 'issues', id, 'photos', 'before');
         batch.set(photoRef, {
           issueId: id,
           kind: 'before',
@@ -754,7 +1004,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         lat: input.lat,
         lng: input.lng,
         coordinates: issueDocData.coordinates as string,
-        reportedBy: reporter,
+        reportedBy: reporterLabel,
         reportedByUid: activeUid,
         reportedDate: dateLabel,
         updatedDate: dateLabel,
@@ -769,11 +1019,17 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         timeline: [initialEvent],
       };
     },
-    [ensureAuthenticatedUid, userName, municipalCorporation, departmentMapping],
+    [ensureAuthenticatedUid, municipalCorporation, departmentMapping],
   );
 
   const toggleUpvote = useCallback(
     async (id: string) => {
+      const ready = await ensureFirebaseInitialized();
+      const firestoreDb = getDb();
+      if (!ready || !firestoreDb) {
+        setSyncError(getFirebaseConfigErrorMessage());
+        return;
+      }
       if (pendingUpvotesRef.current.has(id)) return;
       pendingUpvotesRef.current.add(id);
 
@@ -781,10 +1037,10 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const activeUid = await ensureAuthenticatedUid();
         const currentlyUpvoted = upvotedIds.has(id);
 
-        const batch = writeBatch(db);
-        const issueRef = doc(db, 'issues', id);
-        const issueUpvoteRef = doc(db, 'issues', id, 'upvotes', activeUid);
-        const userUpvoteRef = doc(db, 'users', activeUid, 'upvotes', id);
+        const batch = writeBatch(firestoreDb);
+        const issueRef = doc(firestoreDb, 'issues', id);
+        const issueUpvoteRef = doc(firestoreDb, 'issues', id, 'upvotes', activeUid);
+        const userUpvoteRef = doc(firestoreDb, 'users', activeUid, 'upvotes', id);
 
         if (currentlyUpvoted) {
           batch.delete(issueUpvoteRef);
@@ -837,6 +1093,10 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       nextStatus: IssueStatus,
       options?: StatusUpdateOptions,
     ): Promise<{ ok: boolean; error?: string }> => {
+      if (!isAdmin) {
+        return { ok: false, error: 'Only administrators can change issue status.' };
+      }
+
       const target = rawIssues.find((issue) => issue.id === id);
       if (!target) {
         return { ok: false, error: 'Issue not found.' };
@@ -853,16 +1113,16 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         };
       }
 
-      let activeUid: string;
-      try {
-        activeUid = await ensureAuthenticatedUid();
-      } catch (err) {
-        const msg = formatUserFriendlyFirebaseError(
-          err,
-          'Could not verify session before updating status.',
-        );
-        setSyncError(msg);
-        return { ok: false, error: msg };
+      const ready = await ensureFirebaseInitialized();
+      const firebaseAuth = getFirebaseAuth();
+      const firestoreDb = getDb();
+      if (!ready || !firebaseAuth || !firestoreDb) {
+        return { ok: false, error: getFirebaseConfigErrorMessage() };
+      }
+
+      const activeUid = firebaseAuth.currentUser?.uid;
+      if (!activeUid) {
+        return { ok: false, error: 'Please sign in as an administrator.' };
       }
 
       const now = new Date();
@@ -884,8 +1144,8 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               : 'Status returned to pending review.'),
       };
 
-      const batch = writeBatch(db);
-      const issueRef = doc(db, 'issues', id);
+      const batch = writeBatch(firestoreDb);
+      const issueRef = doc(firestoreDb, 'issues', id);
 
       let compressedAfterPhoto = '';
       if (nextStatus === IssueStatus.RESOLVED && options?.afterImageUrl) {
@@ -897,7 +1157,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           };
         }
 
-        const afterPhotoRef = doc(db, 'issues', id, 'photos', 'after');
+        const afterPhotoRef = doc(firestoreDb, 'issues', id, 'photos', 'after');
         const existingAfterSnap = await getDoc(afterPhotoRef);
 
         if (existingAfterSnap.exists()) {
@@ -955,54 +1215,131 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return { ok: false, error: friendly };
       }
     },
-    [rawIssues, ensureAuthenticatedUid],
+    [isAdmin, rawIssues],
   );
 
-  const reopenIssue = useCallback(
-    async (id: string, reason?: string) => {
+  const updateIssueDepartment = useCallback(
+    async (id: string, nextDepartment: string): Promise<{ ok: boolean; error?: string }> => {
+      const ready = await ensureFirebaseInitialized();
+      const firestoreDb = getDb();
+      if (!ready || !firestoreDb) {
+        return { ok: false, error: getFirebaseConfigErrorMessage() };
+      }
+      if (!isAdmin) {
+        return { ok: false, error: 'Only administrators can reassign departments.' };
+      }
+
       const target = rawIssues.find((issue) => issue.id === id);
-      if (!target || target.status !== IssueStatus.RESOLVED) return;
+      if (!target) {
+        return { ok: false, error: 'Issue not found.' };
+      }
+
+      const trimmedDept = nextDepartment.trim().slice(0, 120);
+      if (!trimmedDept || trimmedDept === target.department) {
+        return { ok: true };
+      }
 
       const now = new Date();
       const dateLabel = formatReadableDate(now);
       const timestamp = formatReadableTimestamp(now);
-      const actor = userName || 'Citizen';
+
+      const newEvent: TimelineEvent = {
+        id: `ev-${id}-${Date.now()}`,
+        status: target.status,
+        label: 'Department Updated',
+        timestamp,
+        actor: 'Administrator',
+        note: `Reassigned from ${target.department} to ${trimmedDept}.`,
+      };
+
+      const batch = writeBatch(firestoreDb);
+      batch.update(doc(firestoreDb, 'issues', id), {
+        department: trimmedDept,
+        updatedDate: dateLabel,
+        updatedAt: serverTimestamp(),
+        timeline: [...target.timeline, newEvent].slice(-50),
+      });
+
+      try {
+        await batch.commit();
+        return { ok: true };
+      } catch (error) {
+        const info = buildFirestoreErrorInfo(error, OperationType.UPDATE, `issues/${id}`);
+        console.error('Firestore Error:', JSON.stringify(info));
+        const friendly = formatUserFriendlyFirebaseError(
+          error,
+          'Could not reassign department right now.',
+        );
+        setSyncError(friendly);
+        return { ok: false, error: friendly };
+      }
+    },
+    [isAdmin, rawIssues],
+  );
+
+  const reopenIssue = useCallback(
+    async (id: string, reason?: string): Promise<{ ok: boolean; error?: string }> => {
+      const ready = await ensureFirebaseInitialized();
+      const firestoreDb = getDb();
+      if (!ready || !firestoreDb) {
+        const msg = getFirebaseConfigErrorMessage();
+        setSyncError(msg);
+        return { ok: false, error: msg };
+      }
+      const target = rawIssues.find((issue) => issue.id === id);
+      if (!target) {
+        return { ok: false, error: 'Issue not found.' };
+      }
+      if (target.status !== IssueStatus.RESOLVED) {
+        return { ok: false, error: 'Only resolved issues can be reopened.' };
+      }
+      if (target.timeline.length >= 50) {
+        return {
+          ok: false,
+          error: 'This issue has reached the maximum timeline history limit and must be reviewed by an administrator.',
+        };
+      }
+
+      const now = new Date();
+      const dateLabel = formatReadableDate(now);
+      const timestamp = formatReadableTimestamp(now);
 
       const reopenEvent: TimelineEvent = {
         id: `ev-${id}-${Date.now()}`,
         status: IssueStatus.PENDING,
         label: 'Reopened',
         timestamp,
-        actor,
+        actor: 'Citizen',
         note:
           reason?.trim() ||
           'Citizen reopened this resolved issue for further inspection.',
       };
 
-      const batch = writeBatch(db);
-      const issueRef = doc(db, 'issues', id);
+      const batch = writeBatch(firestoreDb);
+      const issueRef = doc(firestoreDb, 'issues', id);
       batch.update(issueRef, {
         status: IssueStatus.PENDING,
         updatedDate: dateLabel,
         updatedAt: serverTimestamp(),
         reopenedCount: (target.reopenedCount ?? 0) + 1,
-        timeline: [...target.timeline, reopenEvent].slice(-50),
+        timeline: [...target.timeline, reopenEvent],
       });
 
       try {
         await batch.commit();
+        return { ok: true };
       } catch (error) {
         const info = buildFirestoreErrorInfo(error, OperationType.UPDATE, `issues/${id}`);
         console.error('Firestore Error:', JSON.stringify(info));
-        setSyncError(
-          formatUserFriendlyFirebaseError(
-            error,
-            'Could not reopen this issue right now. Please try again.',
-          ),
+        const friendly = formatUserFriendlyFirebaseError(
+          error,
+          'Could not reopen this issue right now. Please try again.',
         );
+        setSyncError(friendly);
+        return { ok: false, error: friendly };
       }
     },
-    [rawIssues, userName],
+    [rawIssues],
   );
 
   const findNearbyDuplicate = useCallback(
@@ -1032,11 +1369,21 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const clearAllIssues = useCallback(async () => {
+    const ready = await ensureFirebaseInitialized();
+    const firestoreDb = getDb();
+    if (!ready || !firestoreDb) {
+      setSyncError(getFirebaseConfigErrorMessage());
+      return;
+    }
+    if (!isAdmin) {
+      setSyncError('Only administrators can delete issues.');
+      return;
+    }
     if (rawIssues.length === 0) return;
 
-    const batch = writeBatch(db);
+    const batch = writeBatch(firestoreDb);
     for (const item of rawIssues) {
-      batch.delete(doc(db, 'issues', item.id));
+      batch.delete(doc(firestoreDb, 'issues', item.id));
     }
 
     try {
@@ -1047,10 +1394,13 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const info = buildFirestoreErrorInfo(error, OperationType.DELETE, 'issues');
       console.error('Firestore Error:', JSON.stringify(info));
       setSyncError(
-        'Deleting all issues requires an administrator UID listed in /admins/{uid} (or deleting documents from the Firebase Console).',
+        formatUserFriendlyFirebaseError(
+          error,
+          'Could not delete issues right now. Confirm your account is listed in /admins/{uid}.',
+        ),
       );
     }
-  }, [rawIssues]);
+  }, [isAdmin, rawIssues]);
 
   const isLoading = !authReady || (Boolean(uid) && !issuesLoaded);
 
@@ -1058,6 +1408,12 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     <IssuesContext.Provider
       value={{
         issues,
+        authReady,
+        adminCheckDone,
+        isAdmin,
+        isGuest,
+        userEmail,
+        userProfile,
         activeRole,
         userName,
         userId: uid,
@@ -1067,8 +1423,10 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         needsAnonymousAuthSetup,
         departmentMapping,
         municipalCorporation,
-        setActiveRole,
-        setUserName,
+        continueAsGuest,
+        signInWithEmail,
+        registerWithEmail,
+        signOutUser,
         setMunicipalCorporation,
         updateDepartmentRule,
         resetDepartmentMapping,
@@ -1080,6 +1438,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         addIssue,
         toggleUpvote,
         updateIssueStatus,
+        updateIssueDepartment,
         reopenIssue,
         findNearbyDuplicate,
         clearAllIssues,

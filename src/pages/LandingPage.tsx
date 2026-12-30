@@ -36,7 +36,7 @@ const WORKFLOW_STEPS = [
 ];
 
 export const LandingPage: React.FC = () => {
-  const { issues } = useIssues();
+  const { issues, isAdmin } = useIssues();
 
   const impactStats = useMemo(() => {
     const total = issues.length;
@@ -113,13 +113,17 @@ export const LandingPage: React.FC = () => {
                   >
                     Open Citizen Portal
                   </Link>
-                  <span className="text-slate-300" aria-hidden="true">·</span>
-                  <Link
-                    to="/admin"
-                    className="font-medium text-[#0B1B3B] hover:text-[#2563EB] transition-colors"
-                  >
-                    Preview Admin Console
-                  </Link>
+                  {isAdmin && (
+                    <>
+                      <span className="text-slate-300" aria-hidden="true">·</span>
+                      <Link
+                        to="/admin"
+                        className="font-medium text-[#0B1B3B] hover:text-[#2563EB] transition-colors"
+                      >
+                        Open Admin Console
+                      </Link>
+                    </>
+                  )}
                   <span className="text-slate-300" aria-hidden="true">·</span>
                   <Link
                     to="/register"
@@ -272,12 +276,12 @@ export const LandingPage: React.FC = () => {
                 Report an Issue
               </ButtonLink>
               <ButtonLink
-                to="/admin"
+                to={isAdmin ? '/admin' : '/citizen/explore'}
                 variant="secondary"
                 size="lg"
                 className="bg-white/10 text-white border-white/20 hover:bg-white/20 w-full sm:w-auto"
               >
-                Open Admin View
+                {isAdmin ? 'Open Admin View' : 'Explore Issues'}
               </ButtonLink>
             </div>
           </div>

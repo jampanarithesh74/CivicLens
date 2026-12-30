@@ -14,7 +14,8 @@ import { EmptyState, LoadingSkeleton } from '../components/ui/StateViews';
 
 export const CitizenDashboardPage: React.FC = () => {
   const navigate = useNavigate();
-  const { issues, isLoading, toggleUpvote, userName } = useIssues();
+  const { issues, isLoading, authReady, userId, continueAsGuest, toggleUpvote, userName } =
+    useIssues();
   const { center: mapCenter, status: locationStatus, retry: retryLocation } = useUserLocation();
 
   const myIssues = useMemo(
@@ -78,6 +79,22 @@ export const CitizenDashboardPage: React.FC = () => {
           </ButtonLink>
         </div>
       </section>
+
+      {authReady && !userId && (
+        <div className="mb-6 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-sm text-[#0B1B3B]">
+            Sign in with email or continue as a guest citizen to load live reports and save your submissions.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2 shrink-0">
+            <Button type="button" variant="primary" size="sm" onClick={() => void continueAsGuest()}>
+              Continue as Guest
+            </Button>
+            <ButtonLink to="/login" variant="secondary" size="sm">
+              Sign In
+            </ButtonLink>
+          </div>
+        </div>
+      )}
 
       {/* Summary metric cards */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 mb-8" aria-label="Complaint summary metrics">

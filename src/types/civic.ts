@@ -24,6 +24,13 @@ export enum UserRole {
   ADMIN = 'admin',
 }
 
+export interface UserProfile {
+  uid: string;
+  fullName: string;
+  phone: string;
+  email: string;
+}
+
 export interface TimelineEvent {
   id: string;
   status: IssueStatus;

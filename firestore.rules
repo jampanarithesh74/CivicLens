@@ -33,16 +33,11 @@ service cloud.firestore {
       return kind == 'before' || kind == 'after';
     }
 
-    // Real admin check: console-managed /admins/{uid} doc or verified admin email.
-    // Never trusts client role toggles or unverified email strings.
+    // A user is an admin ONLY if /admins/{uid} exists in Firestore.
+    // Never trusts client role toggles, custom claims, or hardcoded emails.
     function isAdmin() {
-      return isSignedIn() && (
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        (
-          request.auth.token.email_verified == true &&
-          request.auth.token.email == 'jampanarithesh74@gmail.com'
-        )
-      );
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
     function isValidCategory(val) {
@@ -67,6 +62,10 @@ service cloud.firestore {
       return val in ['camera', 'gallery'];
     }
 
+    function isValidReporterLabel(val) {
+      return val in ['Citizen', 'Guest Citizen', 'Registered Citizen'];
+    }
+
     function isValidOptionalString(data, field, maxLen) {
       return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
     }
@@ -81,6 +80,33 @@ service cloud.firestore {
         data[field] >= minVal &&
         data[field] <= maxVal
       );
+    }
+
+    // Private user profile schema (strictly blocks shadow role/isAdmin fields)
+    function isValidUserProfileSchema(data, uid) {
+      return data.keys().hasAll([
+        'uid',
+        'fullName',
+        'phone',
+        'email',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid',
+        'fullName',
+        'phone',
+        'email',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.uid == uid &&
+      isValidId(data.uid) &&
+      data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+      data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 30 &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
     }
 
     function isValidIssueSchema(data) {
@@ -163,7 +189,8 @@ service cloud.firestore {
       (data.lat is int || data.lat is float) && data.lat >= -90 && data.lat <= 90 &&
       (data.lng is int || data.lng is float) && data.lng >= -180 && data.lng <= 180 &&
       data.coordinates is string && data.coordinates.size() >= 1 && data.coordinates.size() <= 60 &&
-      data.reportedBy is string && data.reportedBy.size() >= 1 && data.reportedBy.size() <= 80 &&
+      // Restrict reportedBy to non-PII labels so real names/emails/phones cannot be published
+      isValidReporterLabel(data.reportedBy) &&
       isValidId(data.reportedByUid) &&
       data.reportedDate is string && data.reportedDate.size() >= 1 && data.reportedDate.size() <= 40 &&
       data.updatedDate is string && data.updatedDate.size() >= 1 && data.updatedDate.size() <= 40 &&
@@ -185,6 +212,7 @@ service cloud.firestore {
         incoming().reportedByUid == existing().reportedByUid &&
         incoming().createdAt == existing().createdAt &&
         incoming().category == existing().category &&
+        incoming().department == existing().department &&
         incoming().lat == existing().lat &&
         incoming().lng == existing().lng &&
         incoming().coordinates == existing().coordinates &&
@@ -232,29 +260,29 @@ service cloud.firestore {
         ]);
     }
 
-    // Action: status transition (DEMO ADMIN ROLE LIMITATION).
-    // Because the current login screen uses a client-side role toggle with Anonymous Auth,
-    // authenticated demo users can transition status here. Marking an issue Resolved still
-    // strictly requires an after photo document created/present in /photos/after.
-    // BEFORE PRODUCTION: gate this branch behind `isAdmin()` only.
-    function isDemoStatusTransition(issueId) {
-      return incoming().updatedAt == request.time &&
-        incoming().timeline.size() == existing().timeline.size() + 1 &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'status',
-          'updatedDate',
-          'updatedAt',
-          'hasAfterPhoto',
-          'resolutionNote',
-          'timeline'
-        ]) &&
+    // Action: admin updating status, department, resolutionNote, or after photo marker
+    function isAdminIssueUpdateAction(issueId) {
+      return isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().reportedByUid == existing().reportedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
         (
           incoming().status != 'Resolved' ||
           (
             incoming().hasAfterPhoto == true &&
             existsAfter(/databases/$(database)/documents/issues/$(issueId)/photos/after)
           )
-        );
+        ) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'department',
+          'updatedDate',
+          'updatedAt',
+          'hasAfterPhoto',
+          'resolutionNote',
+          'timeline'
+        ]);
     }
 
     function isValidPhotoSchema(data, issueId, photoKind) {
@@ -309,14 +337,70 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------
-    // Admin allowlist (console / Admin SDK managed only)
+    // Admin allowlist (console / Admin SDK managed ONLY)
+    // Users can only read their own document; nobody can write from the app.
     // ------------------------------------------------------------------
     match /admins/{adminId} {
-      allow read, write: if false;
+      allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list: if false;
+      allow create, update, delete: if false;
     }
 
     // ------------------------------------------------------------------
-    // Civic Issues metadata (no base64 photos stored here)
+    // Private User Profiles (name, phone, email — owner access ONLY)
+    // ------------------------------------------------------------------
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidId(uid) &&
+        request.auth.uid == uid &&
+        isValidUserProfileSchema(incoming(), uid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() &&
+        isValidId(uid) &&
+        request.auth.uid == uid &&
+        isValidUserProfileSchema(incoming(), uid) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName',
+          'phone',
+          'email',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+
+      // User-scoped upvote index (single real-time listener per signed-in user)
+      match /upvotes/{issueId} {
+        allow get: if isSignedIn() && isValidId(uid) && isValidIssueId(issueId) && request.auth.uid == uid;
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+        allow create: if isSignedIn() &&
+          isValidId(uid) &&
+          isValidIssueId(issueId) &&
+          request.auth.uid == uid &&
+          isValidUpvoteSchema(incoming(), issueId, uid) &&
+          incoming().createdAt == request.time &&
+          existsAfter(/databases/$(database)/documents/issues/$(issueId)/upvotes/$(uid));
+
+        allow delete: if isSignedIn() &&
+          isValidId(uid) &&
+          isValidIssueId(issueId) &&
+          request.auth.uid == uid &&
+          !existsAfter(/databases/$(database)/documents/issues/$(issueId)/upvotes/$(uid));
+
+        allow update: if false;
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Civic Issues metadata (no base64 photos or user PII stored here)
     // ------------------------------------------------------------------
     match /issues/{issueId} {
       allow get: if isSignedIn() && isValidIssueId(issueId);
@@ -342,14 +426,13 @@ service cloud.firestore {
         isValidIssueId(issueId) &&
         isValidIssueSchema(incoming()) &&
         (
-          isAdmin() ||
+          isAdminIssueUpdateAction(issueId) ||
           (
             immutableIssueFieldsUnchanged() &&
             (
               isUpvoteAddAction(issueId) ||
               isUpvoteRemoveAction(issueId) ||
-              isReopenAction() ||
-              isDemoStatusTransition(issueId)
+              isReopenAction()
             )
           )
         );
@@ -363,6 +446,8 @@ service cloud.firestore {
           resource.data.issueId == issueId &&
           resource.data.kind in ['before', 'after'];
 
+        // Citizens can only create the 'before' photo alongside their own newly created issue.
+        // Only admins can create, update, or delete 'after' photos.
         allow create: if isSignedIn() &&
           isValidIssueId(issueId) &&
           isValidPhotoKind(photoKind) &&
@@ -370,14 +455,25 @@ service cloud.firestore {
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           (
-            (photoKind == 'before' && existsAfter(/databases/$(database)/documents/issues/$(issueId))) ||
-            (photoKind == 'after' && exists(/databases/$(database)/documents/issues/$(issueId)) && existsAfter(/databases/$(database)/documents/issues/$(issueId)))
+            (
+              photoKind == 'before' &&
+              !exists(/databases/$(database)/documents/issues/$(issueId)) &&
+              existsAfter(/databases/$(database)/documents/issues/$(issueId)) &&
+              getAfter(/databases/$(database)/documents/issues/$(issueId)).data.reportedByUid == request.auth.uid
+            ) ||
+            (
+              photoKind == 'after' &&
+              isAdmin() &&
+              exists(/databases/$(database)/documents/issues/$(issueId)) &&
+              existsAfter(/databases/$(database)/documents/issues/$(issueId))
+            )
           );
 
         allow update: if isSignedIn() &&
           isValidIssueId(issueId) &&
           isValidPhotoKind(photoKind) &&
           photoKind == 'after' &&
+          isAdmin() &&
           isValidPhotoSchema(incoming(), issueId, photoKind) &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
@@ -432,30 +528,6 @@ service cloud.firestore {
 
         allow update: if false;
       }
-    }
-
-    // ------------------------------------------------------------------
-    // User-scoped upvote index (single real-time listener per signed-in user)
-    // ------------------------------------------------------------------
-    match /users/{uid}/upvotes/{issueId} {
-      allow get: if isSignedIn() && isValidId(uid) && isValidIssueId(issueId) && request.auth.uid == uid;
-      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
-
-      allow create: if isSignedIn() &&
-        isValidId(uid) &&
-        isValidIssueId(issueId) &&
-        request.auth.uid == uid &&
-        isValidUpvoteSchema(incoming(), issueId, uid) &&
-        incoming().createdAt == request.time &&
-        existsAfter(/databases/$(database)/documents/issues/$(issueId)/upvotes/$(uid));
-
-      allow delete: if isSignedIn() &&
-        isValidId(uid) &&
-        isValidIssueId(issueId) &&
-        request.auth.uid == uid &&
-        !existsAfter(/databases/$(database)/documents/issues/$(issueId)/upvotes/$(uid));
-
-      allow update: if false;
     }
   }
 }

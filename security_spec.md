@@ -1,25 +1,34 @@
 # CivicLens Firestore Security Specification
 
-## 1. Data Invariants
-1. Every read and write requires Firebase Authentication (`request.auth != null`), including Anonymous Auth sessions.
-2. Each issue document `/issues/{issueId}` stores compact metadata only (no base64 photos). Compressed before/after photos live separately in `/issues/{issueId}/photos/before` and `/issues/{issueId}/photos/after` and must never exceed `750,000` bytes.
-3. On creation, `reportedByUid` must equal `request.auth.uid`, `status` must be `'Pending'`, `upvotes` must be `1` (with atomic upvote docs created in the same batch), `createdAt == request.time`, and `updatedAt == request.time`.
-4. One upvote per user per issue: `/issues/{issueId}/upvotes/{uid}` requires `uid == request.auth.uid` and must atomically increment/decrement the parent issue's `upvotes` by exactly `1` while mirroring `/users/{uid}/upvotes/{issueId}`.
-5. Marking an issue `Resolved` requires `hasAfterPhoto == true` and an existing/created `/issues/{issueId}/photos/after` document (`existsAfter(...)`).
-6. Core identity and location fields (`id`, `reportedByUid`, `createdAt`, `category`, `lat`, `lng`, `coordinates`, `title`, `description`, `location`, `district`) are immutable after creation (except by a verified `isAdmin()`).
-7. Deleting issues or photos is strictly restricted to verified admins (`exists(/admins/{uid})` or verified admin email). Anonymous users cannot wipe the database.
-8. **Known Demo Admin Role Limit**: CivicLens currently provides a client-side role toggle (`Citizen` / `Administrator`) on the Login page. Because Anonymous Auth does not issue trusted admin claims, status transitions (`Pending` ↔ `In Progress` → `Resolved`) currently allow authenticated demo sessions while enforcing strict schema validation, allowed key checks, and mandatory after-photo evidence on resolution. For production, remove `isDemoStatusTransition()` from `firestore.rules` and assign real admin UIDs in `/admins/{uid}` via the Firebase Console or Admin SDK.
+## Phase 0: Core Data & RBAC Invariants
 
-## 2. The "Dirty Dozen" Attack Payloads
-1. **Unauthenticated read/write**: Calling `getDocs('/issues')` or `setDoc('/issues/CL-1001', ...)` with `request.auth == null` → `PERMISSION_DENIED`.
-2. **Identity spoofing on create**: Setting `reportedByUid: 'someone_else'` when creating `/issues/CL-1002` → `PERMISSION_DENIED`.
-3. **Ghost / shadow field injection**: Adding `isVerified: true` or `adminApproved: true` to `/issues/CL-1003` → `PERMISSION_DENIED`.
-4. **Oversized photo payload**: Writing a `1,050,000`-char `dataUrl` to `/issues/CL-1003/photos/before` → `PERMISSION_DENIED`.
-5. **Embedded base64 in issue metadata**: Passing `beforePhotoUrl: 'data:image/jpeg;base64,...'` (>500 chars) on `/issues/CL-1004` → `PERMISSION_DENIED`.
-6. **ID poisoning**: Creating `/issues/` with a 200-char or invalid-character ID → `PERMISSION_DENIED`.
-7. **Double upvote**: Creating `/issues/CL-1001/upvotes/{uid}` twice or incrementing `upvotes` by `+5` → `PERMISSION_DENIED`.
-8. **Upvote without marker doc**: Updating `/issues/CL-1001.upvotes` from `1` to `2` without creating `/issues/CL-1001/upvotes/{uid}` in the same batch → `PERMISSION_DENIED`.
-9. **Resolve without after photo**: Updating `status: 'Resolved'` while `hasAfterPhoto: false` or without `/issues/CL-1001/photos/after` → `PERMISSION_DENIED`.
-10. **Client-forged timestamp**: Supplying a past/future `createdAt` or `updatedAt` instead of `serverTimestamp()` → `PERMISSION_DENIED`.
-11. **Self-assigned admin**: Writing `/admins/{uid}` from a client SDK → `PERMISSION_DENIED`.
-12. **Reading another user's upvote index / unauthorized delete**: Reading `/users/{otherUid}/upvotes` or deleting `/issues/CL-1001` as an anonymous user → `PERMISSION_DENIED`.
+1. **Zero Client Admin Writes**: No client (not even an existing admin) may create, update, or delete any document under `/admins/{adminId}`.
+2. **Read-Own Admin Document Only**: An authenticated user may only `get` `/admins/{request.auth.uid}`. `list` is denied.
+3. **Database-Only Admin Identity**: `isAdmin()` checks strictly `isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))`. No client role toggles, custom claims, or hardcoded emails are trusted.
+4. **Private PII Isolation**: Real names, phone numbers, and email addresses live exclusively in `/users/{uid}`. Only `request.auth.uid == uid` may `get`, `create`, or `update` `/users/{uid}`. `list` and `delete` are denied. Shadow role fields (`role`, `isAdmin`) are blocked by `hasOnly()`.
+5. **No PII on Public Issues**: `/issues/{issueId}` rejects unexpected fields via `hasOnly()` and restricts `reportedBy` to generic labels (`Citizen`, `Guest Citizen`, `Registered Citizen`).
+6. **Admin-Only Status, Department, and After-Photo Controls**:
+   - Only `isAdmin()` can change an issue's `status` (except citizen reopen from `Resolved` → `Pending`), `department`, `resolutionNote`, or `hasAfterPhoto`.
+   - Only `isAdmin()` can create, update, or delete `/issues/{issueId}/photos/after`.
+   - Resolving an issue strictly requires `/issues/{issueId}/photos/after` to exist after the batch commit.
+7. **Citizen Capabilities**:
+   - Create new issues with `status: 'Pending'`, `upvotes: 1`, `reopenedCount: 0`, `hasAfterPhoto: false`, `reportedByUid: request.auth.uid`, and atomic self-upvote creation.
+   - Upload a `before` photo (`/issues/{issueId}/photos/before`) strictly during creation of their own issue (size <= 750 KB, JPEG/WebP/PNG data URL).
+   - Toggle exactly one upvote per issue atomically (`+1` with upvote docs created / `-1` with upvote docs deleted).
+   - Reopen a `Resolved` issue back to `Pending` (`reopenedCount + 1`, `timeline.size() + 1`, strictly limited keys).
+   - Cannot modify any other field on any issue.
+
+## Dirty Dozen Attack Payloads (All Must Return `PERMISSION_DENIED`)
+
+1. Citizen writes `/admins/{uid}` (`{ grantedAt: request.time }`) — blocked (`allow write: if false`).
+2. Citizen reads `/admins/{otherUid}` — blocked (`request.auth.uid == adminId`).
+3. Citizen lists `/admins` — blocked (`allow list: if false`).
+4. Citizen reads `/users/{otherUid}` to steal phone/email — blocked (`request.auth.uid == uid`).
+5. Citizen injects `isAdmin: true` or `role: 'admin'` into `/users/{uid}` on create/update — blocked (`hasOnly()`).
+6. Citizen updates `issues/{id}` with `{ status: 'In Progress' }` or `{ department: 'HMWSSB' }` — blocked (no demo status branch; only `isAdmin()` allowed).
+7. Citizen creates or overwrites `/issues/{id}/photos/after` — blocked (`isAdmin()` required).
+8. Citizen updates `issues/{id}` with `{ title: 'Hacked' }` or `{ severity: 'Critical' }` — blocked (`affectedKeys().hasOnly()`).
+9. Citizen creates issue with `reportedBy: 'Jane Doe +91 9876543210'` — blocked (`reportedBy in ['Citizen', 'Guest Citizen', 'Registered Citizen']`).
+10. Citizen creates issue with `phone` or `email` field — blocked (`hasOnly()`).
+11. Citizen creates duplicate upvote doc or bumps `upvotes` by `+2` — blocked (`existsAfter` + `+1` exact check).
+12. Citizen reopens a `Pending` issue (not `Resolved`) or omits incrementing `reopenedCount` — blocked (`existing().status == 'Resolved' && incoming().reopenedCount == existing().reopenedCount + 1`).

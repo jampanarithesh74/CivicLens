@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
-import { LogOut, Menu, X } from 'lucide-react';
+import { LogIn, LogOut, Menu, X } from 'lucide-react';
+import { useIssues } from '../../context/IssuesContext';
 import { Logo } from '../ui/Logo';
 import { SyncStatusBanner } from '../ui/SyncStatusBanner';
 import { MobileBottomNav } from './MobileBottomNav';
@@ -35,8 +36,22 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
 }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const navigate = useNavigate();
+  const { userId, isAdmin, isGuest, userEmail, userName: ctxUserName, signOutUser } = useIssues();
 
-  const handleSignOut = () => {
+  const resolvedUserName = userId
+    ? ctxUserName || (isGuest ? 'Guest Citizen' : userEmail || userName)
+    : 'Not signed in';
+  const resolvedSubtitle = userId
+    ? isAdmin
+      ? userEmail || 'Administrator'
+      : isGuest
+        ? 'Guest session'
+        : userEmail || userSubtitle
+    : 'Sign in to sync reports';
+
+  const handleSignOut = async () => {
+    setSidebarOpen(false);
+    await signOutUser();
     navigate('/login');
   };
 
@@ -87,7 +102,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
       <div className="p-4 border-t border-white/10">
         <div className="flex items-center gap-3 mb-3 px-1">
           <div className="w-9 h-9 rounded-lg bg-[#1E3A6E] text-[#93C5FD] flex items-center justify-center font-display text-sm font-semibold shrink-0">
-            {userName
+            {resolvedUserName
               .split(' ')
               .map((part) => part[0])
               .join('')
@@ -95,18 +110,40 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               .toUpperCase()}
           </div>
           <div className="min-w-0">
-            <p className="text-sm font-medium text-white truncate">{userName}</p>
-            <p className="text-xs text-slate-400 truncate">{userSubtitle}</p>
+            <p className="text-sm font-medium text-white truncate">{resolvedUserName}</p>
+            <p className="text-xs text-slate-400 truncate">{resolvedSubtitle}</p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={handleSignOut}
-          className="w-full flex items-center justify-center gap-2 min-h-[44px] px-3 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-        >
-          <LogOut className="w-3.5 h-3.5" strokeWidth={1.8} />
-          <span>Sign Out</span>
-        </button>
+        {userId ? (
+          <div className="space-y-1">
+            {isGuest && (
+              <Link
+                to="/register"
+                onClick={() => setSidebarOpen(false)}
+                className="w-full flex items-center justify-center min-h-[40px] px-3 rounded-lg text-xs font-medium bg-white/10 text-white hover:bg-white/20 transition-colors"
+              >
+                Register to Keep Reports
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleSignOut()}
+              className="w-full flex items-center justify-center gap-2 min-h-[44px] px-3 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" strokeWidth={1.8} />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        ) : (
+          <Link
+            to="/login"
+            onClick={() => setSidebarOpen(false)}
+            className="w-full flex items-center justify-center gap-2 min-h-[44px] px-3 rounded-lg text-xs font-medium bg-[#2563EB] text-white hover:bg-[#1D4ED8] transition-colors"
+          >
+            <LogIn className="w-3.5 h-3.5" strokeWidth={1.8} />
+            <span>Sign In</span>
+          </Link>
+        )}
       </div>
     </div>
   );
