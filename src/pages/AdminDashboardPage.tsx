@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Mail, RotateCcw, Settings2, Trash2 } from 'lucide-react';
+import { Mail, RefreshCw, RotateCcw, Settings2, Trash2 } from 'lucide-react';
 import { useIssues } from '../context/IssuesContext';
 import { useUserLocation } from '../hooks/useUserLocation';
 import {
@@ -63,7 +63,7 @@ export const AdminDashboardPage: React.FC = () => {
     updateDepartmentRule,
     resetDepartmentMapping,
   } = useIssues();
-  const { center: mapCenter, status: locationStatus } = useUserLocation();
+  const { center: mapCenter, status: locationStatus, retry: retryLocation } = useUserLocation();
 
   const [statusTab, setStatusTab] = useState<string>('All');
   const [departmentFilter, setDepartmentFilter] = useState<string>('All');
@@ -160,12 +160,13 @@ export const AdminDashboardPage: React.FC = () => {
       userName="Administrator"
       userSubtitle="Admin Console"
       headerAction={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <Button
             type="button"
             variant="outline"
             size="sm"
             onClick={() => setShowRoutingConfig((prev) => !prev)}
+            className="flex-1 sm:flex-none"
           >
             <Settings2 className="w-3.5 h-3.5" />
             Routing Rules
@@ -179,12 +180,13 @@ export const AdminDashboardPage: React.FC = () => {
                 clearAllIssues();
                 setAdminFeedback('All stored issues have been cleared.');
               }}
+              className="flex-1 sm:flex-none"
             >
               <Trash2 className="w-3.5 h-3.5" />
               Clear All
             </Button>
           )}
-          <ButtonLink to="/citizen/explore" variant="secondary" size="sm">
+          <ButtonLink to="/citizen/explore" variant="secondary" size="sm" className="hidden sm:inline-flex">
             Public Feed
           </ButtonLink>
         </div>
@@ -225,7 +227,7 @@ export const AdminDashboardPage: React.FC = () => {
               id="admin-default-corp"
               value={municipalCorporation}
               onChange={(e) => setMunicipalCorporation(e.target.value as MunicipalCorporation)}
-              className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-[#0B1B3B] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+              className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm text-[#0B1B3B] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
             >
               {MUNICIPAL_CORPORATIONS.map((corp) => (
                 <option key={corp} value={corp}>
@@ -250,7 +252,7 @@ export const AdminDashboardPage: React.FC = () => {
                   onChange={(e) =>
                     updateDepartmentRule(category, e.target.value as DepartmentRule)
                   }
-                  className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs text-[#0B1B3B] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                  className="w-full h-11 sm:h-10 px-3 rounded-lg border border-slate-300 bg-white text-xs text-[#0B1B3B] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                 >
                   {(['HMWSSB', 'TGSPDCL', 'MUNICIPAL'] as DepartmentRule[]).map((rule) => (
                     <option key={rule} value={rule}>
@@ -306,20 +308,36 @@ export const AdminDashboardPage: React.FC = () => {
 
       {/* Citywide OpenStreetMap status overview */}
       <section className="mb-8">
-        <div className="mb-3">
-          <h2 className="font-display text-base font-semibold text-[#0B1B3B]">
-            Citywide Issue Map
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            {locationStatus === 'granted'
-              ? 'Centered on your current browser location'
-              : 'Showing default area — allow browser location to center near you'}
-          </p>
+        <div className="mb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-base font-semibold text-[#0B1B3B]">
+              Citywide Issue Map
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {locationStatus === 'granted'
+                ? 'Centered on your current browser location'
+                : locationStatus === 'denied'
+                  ? 'Location permission denied — showing default area center.'
+                  : 'Showing default area — allow browser location to center near you'}
+            </p>
+          </div>
+          {locationStatus === 'denied' && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={retryLocation}
+              className="w-full sm:w-auto"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Retry Location
+            </Button>
+          )}
         </div>
         <IssueMap
           issues={tableRows}
           center={mapCenter}
-          heightClass="h-[320px]"
+          heightClass="h-[260px] sm:h-[320px]"
           fitBounds={tableRows.length > 0}
           onIssueClick={(issueId) => navigate(`/issues/${issueId}`)}
           emptyMessage="No issues to display on the map yet. New submissions will appear automatically."
@@ -350,11 +368,11 @@ export const AdminDashboardPage: React.FC = () => {
         />
       </section>
 
-      {/* Recent Complaints Table */}
+      {/* Recent Complaints Table (desktop) & Cards (mobile) */}
       <section>
         <Card padding="none" className="overflow-hidden">
-          <div className="px-6 py-5 border-b border-slate-200 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="px-4 sm:px-6 py-4 sm:py-5 border-b border-slate-200 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
               <div>
                 <h2 className="font-display text-base font-semibold text-[#0B1B3B]">
                   Recent Complaints
@@ -372,7 +390,7 @@ export const AdminDashboardPage: React.FC = () => {
                       key={tab}
                       type="button"
                       onClick={() => setStatusTab(tab)}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`min-h-[40px] sm:min-h-[34px] px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         active
                           ? 'bg-white text-[#0B1B3B] shadow-sm'
                           : 'text-slate-600 hover:text-[#0B1B3B]'
@@ -387,7 +405,9 @@ export const AdminDashboardPage: React.FC = () => {
 
             {/* Department Filter */}
             <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-slate-100">
-              <span className="text-xs font-medium text-slate-500 mr-2">Department:</span>
+              <span className="text-xs font-medium text-slate-500 mr-1.5 w-full sm:w-auto mb-0.5 sm:mb-0">
+                Department:
+              </span>
               {departmentOptions.map((dept) => {
                 const active = departmentFilter === dept;
                 return (
@@ -395,7 +415,7 @@ export const AdminDashboardPage: React.FC = () => {
                     key={dept}
                     type="button"
                     onClick={() => setDepartmentFilter(dept)}
-                    className={`h-8 px-3 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`min-h-[40px] sm:min-h-[34px] px-3 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       active
                         ? 'bg-[#2563EB] text-white'
                         : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -409,99 +429,177 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
 
           {issues.length === 0 ? (
-            <div className="p-6">
+            <div className="p-4 sm:p-6">
               <EmptyState
                 title="No complaints logged yet"
-                description="Incoming citizen reports will appear in this triage table with live status, department routing, and after-photo resolution controls."
+                description="Incoming citizen reports will appear in this triage view with live status, department routing, and after-photo resolution controls."
                 actionLabel="Report First Issue"
                 onAction={() => navigate('/citizen/report')}
               />
             </div>
           ) : tableRows.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[1040px]">
-                <thead>
-                  <tr className="bg-[#F8FAFC] border-b border-slate-200 text-xs font-medium text-slate-500">
-                    <th className="py-3 px-6">ID</th>
-                    <th className="py-3 px-4">Issue</th>
-                    <th className="py-3 px-4">Department</th>
-                    <th className="py-3 px-4">Category</th>
-                    <th className="py-3 px-4">Severity</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4">Update Status</th>
-                    <th className="py-3 px-4">Complaint</th>
-                    <th className="py-3 px-6 text-right">Upvotes</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-sm">
-                  {tableRows.map((issue) => (
-                    <tr key={issue.id} className="hover:bg-[#F8FAFC] transition-colors">
-                      <td className="py-3.5 px-6 font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap">
+            <>
+              {/* Mobile card layout */}
+              <div className="md:hidden divide-y divide-slate-200">
+                {tableRows.map((issue) => (
+                  <article key={issue.id} className="p-4 space-y-3 bg-white">
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <div className="min-w-0">
                         <Link
                           to={`/issues/${issue.id}`}
-                          className="text-[#2563EB] hover:underline font-medium"
+                          className="font-mono text-xs font-semibold text-[#2563EB] hover:underline tabular-nums"
                         >
                           {issue.id}
                         </Link>
-                      </td>
-                      <td className="py-3.5 px-4 max-w-[230px]">
                         <Link
                           to={`/issues/${issue.id}`}
-                          className="font-medium text-[#0B1B3B] hover:text-[#2563EB] truncate block"
+                          className="block font-display text-sm font-semibold text-[#0B1B3B] hover:text-[#2563EB] leading-snug mt-0.5 break-words"
                         >
                           {issue.title}
                         </Link>
-                        <p className="text-xs text-slate-500 truncate">{issue.location}</p>
-                      </td>
-                      <td className="py-3.5 px-4 text-xs font-semibold text-[#0891B2] whitespace-nowrap">
-                        {issue.department}
-                      </td>
-                      <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
-                        {issue.category}
-                      </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <SeverityIndicator severity={issue.severity} />
-                      </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <StatusBadge status={issue.status} />
-                      </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <label htmlFor={`status-${issue.id}`} className="sr-only">
-                          Update status for {issue.id}
+                      </div>
+                      <StatusBadge status={issue.status} />
+                    </div>
+
+                    <p className="text-xs text-slate-500 break-words">{issue.location}</p>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                      <span className="font-semibold text-[#0891B2]">{issue.department}</span>
+                      <span className="text-slate-600">{issue.category}</span>
+                      <SeverityIndicator severity={issue.severity} />
+                      <span className="font-mono text-slate-500 tabular-nums">
+                        {issue.upvotes} {issue.upvotes === 1 ? 'upvote' : 'upvotes'}
+                      </span>
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
+                      <div>
+                        <label
+                          htmlFor={`mobile-status-${issue.id}`}
+                          className="block text-[11px] font-medium text-slate-500 mb-1"
+                        >
+                          Update Status
                         </label>
                         <select
-                          id={`status-${issue.id}`}
+                          id={`mobile-status-${issue.id}`}
                           value={issue.status}
                           onChange={(e) =>
                             handleStatusChange(issue, e.target.value as IssueStatus)
                           }
-                          className="h-8 px-2.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-[#0B1B3B] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                          className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm font-medium text-[#0B1B3B] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                         >
                           <option value={IssueStatus.PENDING}>Pending</option>
                           <option value={IssueStatus.IN_PROGRESS}>In Progress</option>
                           <option value={IssueStatus.RESOLVED}>Resolved (after photo)</option>
                         </select>
-                      </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap">
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
                           onClick={() => setDraftingIssue(issue)}
-                          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-[#0B1B3B] cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-[#0B1B3B] cursor-pointer"
                         >
                           <Mail className="w-3.5 h-3.5 text-[#2563EB]" />
-                          Draft
+                          Draft Email
                         </button>
-                      </td>
-                      <td className="py-3.5 px-6 text-right font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
-                        {issue.upvotes}
-                      </td>
+                        <Link
+                          to={`/issues/${issue.id}`}
+                          className="inline-flex items-center justify-center min-h-[44px] px-3 rounded-lg bg-[#EFF6FF] text-[#1D4ED8] hover:bg-[#DBEAFE] text-xs font-medium"
+                        >
+                          Open Details
+                        </Link>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+
+              {/* Desktop table layout */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse min-w-[1040px]">
+                  <thead>
+                    <tr className="bg-[#F8FAFC] border-b border-slate-200 text-xs font-medium text-slate-500">
+                      <th className="py-3 px-6">ID</th>
+                      <th className="py-3 px-4">Issue</th>
+                      <th className="py-3 px-4">Department</th>
+                      <th className="py-3 px-4">Category</th>
+                      <th className="py-3 px-4">Severity</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4">Update Status</th>
+                      <th className="py-3 px-4">Complaint</th>
+                      <th className="py-3 px-6 text-right">Upvotes</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-sm">
+                    {tableRows.map((issue) => (
+                      <tr key={issue.id} className="hover:bg-[#F8FAFC] transition-colors">
+                        <td className="py-3.5 px-6 font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                          <Link
+                            to={`/issues/${issue.id}`}
+                            className="text-[#2563EB] hover:underline font-medium"
+                          >
+                            {issue.id}
+                          </Link>
+                        </td>
+                        <td className="py-3.5 px-4 max-w-[230px]">
+                          <Link
+                            to={`/issues/${issue.id}`}
+                            className="font-medium text-[#0B1B3B] hover:text-[#2563EB] truncate block"
+                          >
+                            {issue.title}
+                          </Link>
+                          <p className="text-xs text-slate-500 truncate">{issue.location}</p>
+                        </td>
+                        <td className="py-3.5 px-4 text-xs font-semibold text-[#0891B2] whitespace-nowrap">
+                          {issue.department}
+                        </td>
+                        <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
+                          {issue.category}
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <SeverityIndicator severity={issue.severity} />
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <StatusBadge status={issue.status} />
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <label htmlFor={`status-${issue.id}`} className="sr-only">
+                            Update status for {issue.id}
+                          </label>
+                          <select
+                            id={`status-${issue.id}`}
+                            value={issue.status}
+                            onChange={(e) =>
+                              handleStatusChange(issue, e.target.value as IssueStatus)
+                            }
+                            className="h-9 px-2.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-[#0B1B3B] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                          >
+                            <option value={IssueStatus.PENDING}>Pending</option>
+                            <option value={IssueStatus.IN_PROGRESS}>In Progress</option>
+                            <option value={IssueStatus.RESOLVED}>Resolved (after photo)</option>
+                          </select>
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => setDraftingIssue(issue)}
+                            className="inline-flex items-center gap-1 h-9 px-2.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-[#0B1B3B] cursor-pointer"
+                          >
+                            <Mail className="w-3.5 h-3.5 text-[#2563EB]" />
+                            Draft
+                          </button>
+                        </td>
+                        <td className="py-3.5 px-6 text-right font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
+                          {issue.upvotes}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           ) : (
-            <div className="p-6">
+            <div className="p-4 sm:p-6">
               <EmptyState
                 title="No complaints match these filters"
                 description="Reset the status or department filter to view all logged complaints."

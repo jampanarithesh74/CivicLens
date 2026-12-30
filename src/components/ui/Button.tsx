@@ -17,10 +17,11 @@ const variantStyles: Record<ButtonVariant, string> = {
     'bg-transparent text-slate-600 hover:text-[#0B1B3B] hover:bg-slate-100 border border-transparent focus-visible:ring-[#2563EB]',
 };
 
+// Enforce a 44px minimum touch target across all button sizes for mobile usability.
 const sizeStyles: Record<ButtonSize, string> = {
-  sm: 'h-9 px-3.5 text-xs font-medium rounded-lg gap-1.5',
-  md: 'h-10 px-4.5 text-sm font-medium rounded-lg gap-2',
-  lg: 'h-11 px-6 text-sm font-semibold rounded-lg gap-2',
+  sm: 'min-h-[44px] px-4 text-xs font-medium rounded-lg gap-1.5',
+  md: 'min-h-[44px] px-5 text-sm font-medium rounded-lg gap-2',
+  lg: 'min-h-[48px] px-6 text-sm font-semibold rounded-lg gap-2',
 };
 
 const baseClasses =

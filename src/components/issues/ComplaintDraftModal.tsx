@@ -76,32 +76,32 @@ export const ComplaintDraftModal: React.FC<ComplaintDraftModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#071229]/65"
+      className="fixed inset-0 z-[900] flex items-end sm:items-center justify-center p-2 sm:p-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] bg-[#071229]/65"
       role="dialog"
       aria-modal="true"
       aria-labelledby="complaint-modal-title"
     >
-      <div className="bg-white border border-slate-200 rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between gap-4">
-          <div>
-            <p className="text-xs font-mono text-slate-500">
+      <div className="bg-white border border-slate-200 rounded-xl shadow-xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden">
+        <div className="px-4 sm:px-6 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0">
+            <p className="text-xs font-mono text-slate-500 truncate">
               {issue.id} · {issue.department}
             </p>
-            <h2 id="complaint-modal-title" className="font-display text-lg font-semibold text-[#0B1B3B]">
+            <h2 id="complaint-modal-title" className="font-display text-base sm:text-lg font-semibold text-[#0B1B3B] truncate">
               Draft Complaint Email
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-[#0B1B3B] cursor-pointer"
+            className="inline-flex items-center justify-center w-11 h-11 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-[#0B1B3B] shrink-0 cursor-pointer"
             aria-label="Close complaint draft"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-6 space-y-4 overflow-y-auto">
+        <div className="flex-1 min-h-0 p-4 sm:p-6 space-y-4 overflow-y-auto">
           <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950 leading-relaxed">
             This draft is not sent automatically. Enter the verified official email address for{' '}
             <strong>{issue.department}</strong> in your email client before sending, and attach
@@ -110,7 +110,7 @@ export const ComplaintDraftModal: React.FC<ComplaintDraftModalProps> = ({
 
           <div>
             <label className="block text-xs font-medium text-slate-500 mb-1">To</label>
-            <div className="h-10 px-3.5 rounded-lg border border-dashed border-slate-300 bg-[#F8FAFC] flex items-center text-xs text-slate-500">
+            <div className="min-h-[44px] py-2 px-3.5 rounded-lg border border-dashed border-slate-300 bg-[#F8FAFC] flex items-center text-xs text-slate-500 leading-snug">
               Leave blank — enter official {issue.department} email in your mail client
             </div>
           </div>
@@ -123,7 +123,7 @@ export const ComplaintDraftModal: React.FC<ComplaintDraftModalProps> = ({
               <button
                 type="button"
                 onClick={() => void copyText(subject, 'subject')}
-                className="inline-flex items-center gap-1 text-xs font-medium text-[#2563EB] hover:text-[#1D4ED8] cursor-pointer"
+                className="inline-flex items-center gap-1 min-h-[36px] px-2 text-xs font-medium text-[#2563EB] hover:text-[#1D4ED8] cursor-pointer"
               >
                 {copied === 'subject' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 {copied === 'subject' ? 'Copied' : 'Copy subject'}
@@ -134,7 +134,7 @@ export const ComplaintDraftModal: React.FC<ComplaintDraftModalProps> = ({
               type="text"
               readOnly
               value={subject}
-              className="w-full h-10 px-3.5 rounded-lg border border-slate-300 bg-[#F8FAFC] text-sm text-[#0B1B3B]"
+              className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-[#F8FAFC] text-sm text-[#0B1B3B]"
             />
           </div>
 
@@ -145,30 +145,31 @@ export const ComplaintDraftModal: React.FC<ComplaintDraftModalProps> = ({
             <textarea
               id="draft-body"
               readOnly
-              rows={12}
+              rows={10}
               value={body}
               className="w-full p-3.5 rounded-lg border border-slate-300 bg-[#F8FAFC] text-xs font-mono leading-relaxed text-[#0B1B3B]"
             />
           </div>
         </div>
 
-        <div className="px-6 py-4 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-3">
-          <Button type="button" variant="ghost" size="md" onClick={onClose}>
+        <div className="px-4 sm:px-6 py-3.5 border-t border-slate-200 bg-white flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
+          <Button type="button" variant="ghost" size="md" onClick={onClose} className="w-full sm:w-auto">
             Close
           </Button>
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
             <Button
               type="button"
               variant="secondary"
               size="md"
               onClick={() => void copyText(`Subject: ${subject}\n\n${body}`, 'all')}
+              className="w-full sm:w-auto"
             >
               {copied === 'all' ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
               {copied === 'all' ? 'Copied Draft' : 'Copy Full Draft'}
             </Button>
             <a
               href={mailtoHref}
-              className="inline-flex items-center justify-center gap-2 h-10 px-4.5 rounded-lg text-sm font-medium bg-[#2563EB] text-white hover:bg-[#1D4ED8] transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4.5 rounded-lg text-sm font-medium bg-[#2563EB] text-white hover:bg-[#1D4ED8] transition-colors whitespace-nowrap w-full sm:w-auto"
             >
               <Mail className="w-4 h-4" />
               Open Email Draft

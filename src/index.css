@@ -23,6 +23,12 @@
     scroll-behavior: smooth;
     background-color: var(--color-canvas);
     color: var(--color-navy-900);
+    overflow-x: clip;
+  }
+
+  body {
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
   }
 
   h1, h2, h3, h4, .font-display {
@@ -47,4 +53,21 @@
 
 .text-balance {
   text-wrap: balance;
+}
+
+/* Keep Leaflet maps isolated below sticky headers, bottom nav, menus, and dialogs */
+.leaflet-container {
+  isolation: isolate;
+  z-index: 1;
+  font-family: var(--font-sans);
+}
+
+.leaflet-pane,
+.leaflet-top,
+.leaflet-bottom {
+  z-index: 10 !important;
+}
+
+.leaflet-popup-pane {
+  z-index: 20 !important;
 }

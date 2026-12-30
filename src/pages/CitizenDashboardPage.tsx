@@ -1,12 +1,12 @@
 import React, { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, Plus } from 'lucide-react';
+import { ArrowRight, Plus, RefreshCw } from 'lucide-react';
 import { useIssues } from '../context/IssuesContext';
 import { useUserLocation } from '../hooks/useUserLocation';
 import { CITIZEN_NAV_ITEMS } from '../data/navigation';
 import { IssueStatus } from '../types/civic';
 import { DashboardLayout } from '../components/layout/DashboardLayout';
-import { ButtonLink } from '../components/ui/Button';
+import { Button, ButtonLink } from '../components/ui/Button';
 import { MetricCard } from '../components/issues/MetricCard';
 import { IssueCard } from '../components/issues/IssueCard';
 import { IssueMap } from '../components/issues/IssueMap';
@@ -15,7 +15,7 @@ import { EmptyState } from '../components/ui/StateViews';
 export const CitizenDashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const { issues, toggleUpvote, userName } = useIssues();
-  const { center: mapCenter, status: locationStatus } = useUserLocation();
+  const { center: mapCenter, status: locationStatus, retry: retryLocation } = useUserLocation();
 
   const myIssues = useMemo(
     () => issues.filter((issue) => issue.isMine),
@@ -50,17 +50,17 @@ export const CitizenDashboardPage: React.FC = () => {
       userName={displayName}
       userSubtitle="Citizen Profile"
       headerAction={
-        <ButtonLink to="/citizen/report" variant="primary" size="md">
+        <ButtonLink to="/citizen/report" variant="primary" size="md" className="w-full sm:w-auto">
           <Plus className="w-4 h-4" />
           Report New Issue
         </ButtonLink>
       }
     >
       {/* Welcome section */}
-      <section className="bg-white border border-slate-200 rounded-xl p-6 sm:p-7 mb-6 flex flex-col md:flex-row md:items-center justify-between gap-5">
-        <div>
+      <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-7 mb-6 flex flex-col md:flex-row md:items-center justify-between gap-5">
+        <div className="min-w-0">
           <p className="text-xs font-medium text-[#0891B2] mb-1">Welcome back</p>
-          <h2 className="font-display text-2xl font-bold text-[#0B1B3B] tracking-tight">
+          <h2 className="font-display text-xl sm:text-2xl font-bold text-[#0B1B3B] tracking-tight break-words">
             {userName ? `Hello, ${userName}` : 'CivicLens Citizen Portal'}
           </h2>
           <p className="mt-1.5 text-sm text-slate-600 max-w-xl leading-relaxed">
@@ -69,11 +69,11 @@ export const CitizenDashboardPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <ButtonLink to="/citizen/report" variant="navy" size="md">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 shrink-0 w-full md:w-auto">
+          <ButtonLink to="/citizen/report" variant="navy" size="md" className="w-full sm:w-auto">
             Report New Issue
           </ButtonLink>
-          <ButtonLink to="/citizen/explore" variant="secondary" size="md">
+          <ButtonLink to="/citizen/explore" variant="secondary" size="md" className="w-full sm:w-auto">
             Explore Issues
           </ButtonLink>
         </div>
@@ -152,7 +152,7 @@ export const CitizenDashboardPage: React.FC = () => {
 
       {/* Neighborhood map */}
       <section className="mb-10">
-        <div className="flex items-end justify-between gap-4 mb-4">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5 mb-4">
           <div>
             <h2 className="font-display text-lg font-semibold text-[#0B1B3B]">
               Neighborhood Issue Map
@@ -160,21 +160,37 @@ export const CitizenDashboardPage: React.FC = () => {
             <p className="text-xs text-slate-500 mt-0.5">
               {locationStatus === 'granted'
                 ? 'Centered on your current browser location'
-                : 'Showing default area — allow location access to center near you'}
+                : locationStatus === 'denied'
+                  ? 'Location permission denied — showing default area center.'
+                  : 'Showing default area — allow location access to center near you'}
             </p>
           </div>
-          <Link
-            to="/citizen/explore"
-            className="inline-flex items-center gap-1 text-sm font-medium text-[#2563EB] hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
-          >
-            Full map &amp; filters
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            {locationStatus === 'denied' && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={retryLocation}
+                className="w-full sm:w-auto"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Retry Location
+              </Button>
+            )}
+            <Link
+              to="/citizen/explore"
+              className="inline-flex items-center gap-1 min-h-[36px] text-sm font-medium text-[#2563EB] hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
+            >
+              Full map &amp; filters
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
         </div>
         <IssueMap
           issues={issues}
           center={mapCenter}
-          heightClass="h-[300px]"
+          heightClass="h-[260px] sm:h-[300px]"
           fitBounds={issues.length > 0}
           onIssueClick={(issueId) => navigate(`/issues/${issueId}`)}
           emptyMessage="No issues reported in this area yet. Submit a report to drop the first pin."

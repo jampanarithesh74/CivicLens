@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Search } from 'lucide-react';
+import { Plus, RefreshCw, Search } from 'lucide-react';
 import { useIssues } from '../context/IssuesContext';
 import { useUserLocation } from '../hooks/useUserLocation';
 import { CITIZEN_NAV_ITEMS } from '../data/navigation';
 import { IssueCategory, IssueSeverity, IssueStatus } from '../types/civic';
 import { DashboardLayout } from '../components/layout/DashboardLayout';
-import { ButtonLink } from '../components/ui/Button';
+import { Button, ButtonLink } from '../components/ui/Button';
 import { IssueCard } from '../components/issues/IssueCard';
 import { IssueMap } from '../components/issues/IssueMap';
 import { EmptyState } from '../components/ui/StateViews';
@@ -16,7 +16,7 @@ const ALL = 'All';
 export const ExploreIssuesPage: React.FC = () => {
   const navigate = useNavigate();
   const { issues, toggleUpvote, userName } = useIssues();
-  const { center: mapCenter, status: locationStatus } = useUserLocation();
+  const { center: mapCenter, status: locationStatus, retry: retryLocation } = useUserLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCategory = searchParams.get('category') || ALL;
 
@@ -70,7 +70,7 @@ export const ExploreIssuesPage: React.FC = () => {
       userName={userName || 'Citizen'}
       userSubtitle="Citizen Profile"
       headerAction={
-        <ButtonLink to="/citizen/report" variant="primary" size="md">
+        <ButtonLink to="/citizen/report" variant="primary" size="md" className="w-full sm:w-auto">
           <Plus className="w-4 h-4" />
           Report Issue
         </ButtonLink>
@@ -78,17 +78,31 @@ export const ExploreIssuesPage: React.FC = () => {
     >
       {/* Interactive OpenStreetMap overview */}
       <section className="mb-6">
-        <div className="mb-2 flex items-center justify-between text-xs text-slate-500">
+        <div className="mb-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500">
           <span>
             {locationStatus === 'granted'
               ? 'Map centered on your current location'
-              : 'Map using default area center (allow browser location to center near you)'}
+              : locationStatus === 'denied'
+                ? 'Location permission denied — showing default area center.'
+                : 'Map using default area center (allow browser location to center near you)'}
           </span>
+          {locationStatus === 'denied' && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={retryLocation}
+              className="w-full sm:w-auto"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Retry Location
+            </Button>
+          )}
         </div>
         <IssueMap
           issues={filteredIssues}
           center={mapCenter}
-          heightClass="h-[360px]"
+          heightClass="h-[260px] sm:h-[360px]"
           fitBounds={filteredIssues.length > 0}
           onIssueClick={(issueId) => navigate(`/issues/${issueId}`)}
           emptyMessage={
@@ -128,7 +142,9 @@ export const ExploreIssuesPage: React.FC = () => {
 
         <div className="space-y-3 pt-2 border-t border-slate-100">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-medium text-slate-500 mr-2">Status:</span>
+            <span className="text-xs font-medium text-slate-500 mr-1.5 w-full sm:w-auto mb-0.5 sm:mb-0">
+              Status:
+            </span>
             {[ALL, ...Object.values(IssueStatus)].map((st) => {
               const active = statusFilter === st;
               return (
@@ -136,7 +152,7 @@ export const ExploreIssuesPage: React.FC = () => {
                   key={st}
                   type="button"
                   onClick={() => setStatusFilter(st)}
-                  className={`h-8 px-3 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[40px] sm:min-h-[34px] px-3 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
                       ? 'bg-[#0B1B3B] text-white'
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -149,7 +165,9 @@ export const ExploreIssuesPage: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-medium text-slate-500 mr-2">Category:</span>
+            <span className="text-xs font-medium text-slate-500 mr-1.5 w-full sm:w-auto mb-0.5 sm:mb-0">
+              Category:
+            </span>
             {[ALL, ...Object.values(IssueCategory)].map((cat) => {
               const active = categoryFilter === cat;
               return (
@@ -157,7 +175,7 @@ export const ExploreIssuesPage: React.FC = () => {
                   key={cat}
                   type="button"
                   onClick={() => handleCategorySelect(cat)}
-                  className={`h-8 px-3 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[40px] sm:min-h-[34px] px-3 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
                       ? 'bg-[#0B1B3B] text-white'
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -170,7 +188,9 @@ export const ExploreIssuesPage: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-medium text-slate-500 mr-2">Severity:</span>
+            <span className="text-xs font-medium text-slate-500 mr-1.5 w-full sm:w-auto mb-0.5 sm:mb-0">
+              Severity:
+            </span>
             {[ALL, ...Object.values(IssueSeverity)].map((sev) => {
               const active = severityFilter === sev;
               return (
@@ -178,7 +198,7 @@ export const ExploreIssuesPage: React.FC = () => {
                   key={sev}
                   type="button"
                   onClick={() => setSeverityFilter(sev)}
-                  className={`h-8 px-3 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[40px] sm:min-h-[34px] px-3 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
                       ? 'bg-[#2563EB] text-white'
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200'

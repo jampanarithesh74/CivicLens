@@ -80,7 +80,7 @@ export const LoginPage: React.FC = () => {
       </div>
 
       {/* Right form panel */}
-      <div className="lg:col-span-7 flex flex-col justify-center px-4 sm:px-8 py-10">
+      <div className="lg:col-span-7 flex flex-col justify-center px-4 sm:px-8 py-8 pb-[max(2.5rem,env(safe-area-inset-bottom))]">
         <div className="w-full max-w-md mx-auto">
           <div className="lg:hidden mb-8">
             <Link to="/">
@@ -113,7 +113,7 @@ export const LoginPage: React.FC = () => {
                   type="button"
                   onClick={() => setRole(UserRole.CITIZEN)}
                   aria-pressed={role === UserRole.CITIZEN}
-                  className={`flex items-center justify-center gap-2 h-10 rounded-md text-sm font-medium transition-colors cursor-pointer ${
+                  className={`flex items-center justify-center gap-2 min-h-[44px] rounded-md text-sm font-medium transition-colors cursor-pointer ${
                     role === UserRole.CITIZEN
                       ? 'bg-white text-[#0B1B3B] shadow-sm'
                       : 'text-slate-600 hover:text-[#0B1B3B]'
@@ -126,7 +126,7 @@ export const LoginPage: React.FC = () => {
                   type="button"
                   onClick={() => setRole(UserRole.ADMIN)}
                   aria-pressed={role === UserRole.ADMIN}
-                  className={`flex items-center justify-center gap-2 h-10 rounded-md text-sm font-medium transition-colors cursor-pointer ${
+                  className={`flex items-center justify-center gap-2 min-h-[44px] rounded-md text-sm font-medium transition-colors cursor-pointer ${
                     role === UserRole.ADMIN
                       ? 'bg-white text-[#0B1B3B] shadow-sm'
                       : 'text-slate-600 hover:text-[#0B1B3B]'

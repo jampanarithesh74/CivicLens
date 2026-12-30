@@ -40,10 +40,10 @@ export const IssueCard: React.FC<IssueCardProps> = ({
         </Link>
       )}
 
-      <div className="p-5 flex flex-col flex-1">
+      <div className="p-4 sm:p-5 flex flex-col flex-1 min-w-0">
         {/* Quiet unboxed metadata line */}
-        <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mb-1.5">
-          <span className="truncate">
+        <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mb-1.5 min-w-0">
+          <span className="truncate min-w-0">
             {issue.category}
             <span className="mx-1.5" aria-hidden="true">·</span>
             <span className="font-mono tabular-nums">{issue.id}</span>
@@ -57,32 +57,32 @@ export const IssueCard: React.FC<IssueCardProps> = ({
 
         <Link
           to={`/issues/${issue.id}`}
-          className="font-display text-base font-semibold text-[#0B1B3B] hover:text-[#2563EB] transition-colors leading-snug mb-1.5"
+          className="font-display text-base font-semibold text-[#0B1B3B] hover:text-[#2563EB] transition-colors leading-snug mb-1.5 break-words"
         >
           {issue.title}
         </Link>
 
-        <p className="text-sm text-slate-600 leading-relaxed line-clamp-2 mb-4">
+        <p className="text-sm text-slate-600 leading-relaxed line-clamp-2 mb-4 break-words">
           {issue.description}
         </p>
 
-        <div className="mt-auto pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
+        <div className="mt-auto pt-3 border-t border-slate-100 flex items-center justify-between gap-3 min-w-0">
           <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-1.5 text-xs text-slate-600">
+            <div className="flex items-center gap-1.5 text-xs text-slate-600 min-w-0">
               <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
               <span className="truncate">{issue.location}</span>
             </div>
-            <div className="flex items-center gap-2 text-xs text-slate-500">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
               <SeverityIndicator severity={issue.severity} />
               {showDistance && issue.distanceKm !== undefined ? (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">{issue.distanceKm.toFixed(1)} km away</span>
+                  <span className="tabular-nums whitespace-nowrap">{issue.distanceKm.toFixed(1)} km away</span>
                 </>
               ) : (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">{issue.reportedDate}</span>
+                  <span className="tabular-nums whitespace-nowrap">{issue.reportedDate}</span>
                 </>
               )}
             </div>
@@ -93,7 +93,7 @@ export const IssueCard: React.FC<IssueCardProps> = ({
             onClick={() => onToggleUpvote?.(issue.id)}
             aria-pressed={upvoted}
             title={upvoted ? 'Remove your upvote' : 'I see this too'}
-            className={`inline-flex items-center gap-1 h-9 px-3 rounded-lg text-xs font-medium border transition-colors shrink-0 cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[58px] px-3 rounded-lg text-xs font-medium border transition-colors shrink-0 cursor-pointer ${
               upvoted
                 ? 'bg-[#EFF6FF] border-[#2563EB] text-[#1D4ED8]'
                 : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300'

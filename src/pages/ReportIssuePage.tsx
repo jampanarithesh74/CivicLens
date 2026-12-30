@@ -125,6 +125,8 @@ export const ReportIssuePage: React.FC = () => {
   const [locating, setLocating] = useState(false);
 
   const [errors, setErrors] = useState<FormErrors>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     if (hasLocation && !hasCustomPin) {
@@ -383,30 +385,39 @@ export const ReportIssuePage: React.FC = () => {
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
+    if (submittingRef.current || isSubmitting) return;
     if (!validate() || !category) return;
 
-    const department = resolveDepartment(category, municipalCorporation, departmentMapping);
+    submittingRef.current = true;
+    setIsSubmitting(true);
 
-    const created = addIssue({
-      title,
-      description,
-      category,
-      department,
-      severity,
-      severityReason: severityReason.trim() || undefined,
-      aiAnalyzed,
-      captureSource,
-      capturedAt: capturedAt || formatReadableTimestamp(new Date()),
-      gpsAccuracyMeters: captureCoords?.accuracy ?? undefined,
-      locationVerified,
-      location: address,
-      district,
-      lat,
-      lng,
-      imageUrl: previewUrl,
-    });
+    try {
+      const department = resolveDepartment(category, municipalCorporation, departmentMapping);
 
-    navigate(`/issues/${created.id}`);
+      const created = addIssue({
+        title,
+        description,
+        category,
+        department,
+        severity,
+        severityReason: severityReason.trim() || undefined,
+        aiAnalyzed,
+        captureSource,
+        capturedAt: capturedAt || formatReadableTimestamp(new Date()),
+        gpsAccuracyMeters: captureCoords?.accuracy ?? undefined,
+        locationVerified,
+        location: address,
+        district,
+        lat,
+        lng,
+        imageUrl: previewUrl,
+      });
+
+      navigate(`/issues/${created.id}`);
+    } catch {
+      submittingRef.current = false;
+      setIsSubmitting(false);
+    }
   };
 
   const handleReset = () => {
@@ -510,12 +521,13 @@ export const ReportIssuePage: React.FC = () => {
                       ? 'Date, time, GPS coordinates, and accuracy recorded at capture and applied to the map pin.'
                       : 'Location not verified — consider taking a live in-app photo when at the site, or confirm the map pin below.'}
                   </p>
-                  <div className="flex flex-wrap gap-2 pt-2">
+                  <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 pt-2">
                     <Button
                       type="button"
                       variant="primary"
                       size="sm"
                       onClick={() => setCameraOpen(true)}
+                      className="w-full sm:w-auto"
                     >
                       <Camera className="w-3.5 h-3.5" />
                       Retake with Camera
@@ -525,6 +537,7 @@ export const ReportIssuePage: React.FC = () => {
                       variant="secondary"
                       size="sm"
                       onClick={() => fileInputRef.current?.click()}
+                      className="w-full sm:w-auto"
                     >
                       Choose Gallery File
                     </Button>
@@ -534,13 +547,14 @@ export const ReportIssuePage: React.FC = () => {
                       size="sm"
                       disabled={analysisState.status === 'loading'}
                       onClick={() => void runAiAnalysis(previewUrl)}
+                      className="w-full sm:w-auto"
                     >
                       <RefreshCw
                         className={`w-3.5 h-3.5 ${analysisState.status === 'loading' ? 'animate-spin' : ''}`}
                       />
                       Re-analyze
                     </Button>
-                    <Button type="button" variant="ghost" size="sm" onClick={clearImage}>
+                    <Button type="button" variant="ghost" size="sm" onClick={clearImage} className="w-full sm:w-auto">
                       <Trash2 className="w-3.5 h-3.5" />
                       Remove
                     </Button>
@@ -741,7 +755,7 @@ export const ReportIssuePage: React.FC = () => {
                         key={sev}
                         type="button"
                         onClick={() => setSeverity(sev)}
-                        className={`h-9 px-3.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                        className={`min-h-[44px] sm:min-h-[38px] px-3.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                           active
                             ? 'bg-[#0B1B3B] border-[#0B1B3B] text-white'
                             : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
@@ -848,6 +862,7 @@ export const ReportIssuePage: React.FC = () => {
                 size="sm"
                 onClick={handleUseGeolocation}
                 disabled={locating}
+                className="w-full sm:w-auto"
               >
                 <LocateFixed className="w-4 h-4 text-[#2563EB]" />
                 {locating ? 'Detecting...' : 'Use My Location'}
@@ -855,15 +870,28 @@ export const ReportIssuePage: React.FC = () => {
             </div>
 
             {geoMessage && (
-              <p
-                className={`text-xs rounded-lg px-3.5 py-2.5 border ${
+              <div
+                className={`text-xs rounded-lg px-3.5 py-2.5 border flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
                   geoMessage.type === 'error'
                     ? 'bg-red-50 border-red-200 text-red-800'
                     : 'bg-[#EFF6FF] border-[#BFDBFE] text-[#0B1B3B]'
                 }`}
               >
-                {geoMessage.text}
-              </p>
+                <span>{geoMessage.text}</span>
+                {geoMessage.type === 'error' && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={handleUseGeolocation}
+                    disabled={locating}
+                    className="w-full sm:w-auto shrink-0"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${locating ? 'animate-spin' : ''}`} />
+                    Retry Location
+                  </Button>
+                )}
+              </div>
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -902,7 +930,7 @@ export const ReportIssuePage: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex items-center justify-between text-xs text-slate-500">
+            <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-slate-500">
               <span>
                 Selected pin:{' '}
                 <span className="font-mono text-[#0B1B3B] tabular-nums">
@@ -924,7 +952,7 @@ export const ReportIssuePage: React.FC = () => {
               selectable
               onSelectPosition={handleMapPick}
               onIssueClick={(issueId) => navigate(`/issues/${issueId}`)}
-              heightClass="h-[320px]"
+              heightClass="h-[260px] sm:h-[320px]"
             />
           </Card>
 
@@ -984,12 +1012,34 @@ export const ReportIssuePage: React.FC = () => {
           )}
 
           {/* Actions */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-            <Button type="button" variant="ghost" size="md" onClick={handleReset}>
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 pt-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="md"
+              onClick={handleReset}
+              disabled={isSubmitting}
+              className="w-full sm:w-auto"
+            >
               Clear Form
             </Button>
-            <Button type="submit" variant="primary" size="lg">
-              {duplicateMatch ? 'Submit Separate Report Anyway' : 'Submit Report'}
+            <Button
+              type="submit"
+              variant="primary"
+              size="lg"
+              disabled={isSubmitting || processingImage}
+              className="w-full sm:w-auto"
+            >
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Submitting...
+                </>
+              ) : duplicateMatch ? (
+                'Submit Separate Report Anyway'
+              ) : (
+                'Submit Report'
+              )}
             </Button>
           </div>
         </form>

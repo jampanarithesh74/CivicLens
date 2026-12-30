@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { DEFAULT_MAP_CENTER } from '../data/catalog';
 
 export type LocationStatus = 'idle' | 'locating' | 'granted' | 'denied' | 'unavailable';
@@ -7,70 +7,71 @@ interface UserLocationState {
   center: [number, number];
   hasLocation: boolean;
   status: LocationStatus;
+  retry: () => void;
 }
 
-// Cache across route changes in the same tab so maps do not repeatedly re-prompt.
 let cachedCoords: [number, number] | null = null;
 let cachedStatus: LocationStatus = 'idle';
 
 export function useUserLocation(): UserLocationState {
-  const [state, setState] = useState<UserLocationState>(() => ({
-    center: cachedCoords ?? DEFAULT_MAP_CENTER,
-    hasLocation: cachedCoords !== null,
-    status: cachedStatus === 'idle' ? 'locating' : cachedStatus,
-  }));
+  const [coords, setCoords] = useState<[number, number]>(
+    () => cachedCoords ?? DEFAULT_MAP_CENTER,
+  );
+  const [hasLocation, setHasLocation] = useState<boolean>(() => cachedCoords !== null);
+  const [status, setStatus] = useState<LocationStatus>(
+    () => (cachedStatus === 'idle' ? 'locating' : cachedStatus),
+  );
 
-  useEffect(() => {
-    if (cachedStatus === 'granted' || cachedStatus === 'denied' || cachedStatus === 'unavailable') {
+  const requestLocation = useCallback((force = false) => {
+    if (!force && (cachedStatus === 'granted' || cachedStatus === 'denied' || cachedStatus === 'unavailable')) {
       return;
     }
 
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       cachedStatus = 'unavailable';
-      setState({
-        center: DEFAULT_MAP_CENTER,
-        hasLocation: false,
-        status: 'unavailable',
-      });
+      setCoords(DEFAULT_MAP_CENTER);
+      setHasLocation(false);
+      setStatus('unavailable');
       return;
     }
 
-    let cancelled = false;
     cachedStatus = 'locating';
+    setStatus('locating');
 
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        const coords: [number, number] = [
+        const nextCoords: [number, number] = [
           position.coords.latitude,
           position.coords.longitude,
         ];
-        cachedCoords = coords;
+        cachedCoords = nextCoords;
         cachedStatus = 'granted';
-        if (!cancelled) {
-          setState({
-            center: coords,
-            hasLocation: true,
-            status: 'granted',
-          });
-        }
+        setCoords(nextCoords);
+        setHasLocation(true);
+        setStatus('granted');
       },
       () => {
         cachedStatus = 'denied';
-        if (!cancelled) {
-          setState({
-            center: DEFAULT_MAP_CENTER,
-            hasLocation: false,
-            status: 'denied',
-          });
-        }
+        setCoords(DEFAULT_MAP_CENTER);
+        setHasLocation(false);
+        setStatus('denied');
       },
-      { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 },
+      { enableHighAccuracy: force, timeout: 9000, maximumAge: force ? 0 : 300000 },
     );
-
-    return () => {
-      cancelled = true;
-    };
   }, []);
 
-  return state;
+  useEffect(() => {
+    requestLocation(false);
+  }, [requestLocation]);
+
+  const retry = useCallback(() => {
+    requestLocation(true);
+  }, [requestLocation]);
+
+  return {
+    center: coords,
+    hasLocation,
+    status,
+    retry,
+  };
 }

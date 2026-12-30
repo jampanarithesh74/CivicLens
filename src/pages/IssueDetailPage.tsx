@@ -126,7 +126,7 @@ export const IssueDetailPage: React.FC = () => {
       userName={userName}
       userSubtitle={userSubtitle}
       headerAction={
-        <ButtonLink to={isAdmin ? '/admin' : '/citizen/explore'} variant="secondary" size="sm">
+        <ButtonLink to={isAdmin ? '/admin' : '/citizen/explore'} variant="secondary" size="sm" className="w-full sm:w-auto">
           <ArrowLeft className="w-3.5 h-3.5" />
           Back
         </ButtonLink>
@@ -180,17 +180,17 @@ export const IssueDetailPage: React.FC = () => {
                 </p>
               )}
 
-              <h2 className="font-display text-2xl font-bold text-[#0B1B3B] tracking-tight">
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-[#0B1B3B] tracking-tight break-words">
                 {issue.title}
               </h2>
 
-              <p className="text-sm text-slate-600 leading-relaxed max-w-3xl">
+              <p className="text-sm text-slate-600 leading-relaxed max-w-3xl break-words">
                 {issue.description}
               </p>
 
-              <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-slate-600">
-                <span className="inline-flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-[#2563EB]" strokeWidth={1.8} />
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-xs text-slate-600">
+                <span className="inline-flex items-center gap-1.5 break-words">
+                  <MapPin className="w-3.5 h-3.5 text-[#2563EB] shrink-0" strokeWidth={1.8} />
                   {issue.location}
                 </span>
                 <span className="font-mono text-slate-500 tabular-nums">{issue.coordinates}</span>
@@ -202,13 +202,14 @@ export const IssueDetailPage: React.FC = () => {
             </div>
 
             {/* Action buttons */}
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 shrink-0 w-full lg:w-auto">
               <Button
                 type="button"
                 variant={issue.upvotedByMe ? 'primary' : 'secondary'}
                 size="md"
                 onClick={() => toggleUpvote(issue.id)}
                 aria-pressed={Boolean(issue.upvotedByMe)}
+                className="w-full sm:w-auto"
               >
                 <ArrowUp className="w-4 h-4" />
                 <span>I see this too</span>
@@ -220,6 +221,7 @@ export const IssueDetailPage: React.FC = () => {
                 variant="navy"
                 size="md"
                 onClick={() => setShowComplaintModal(true)}
+                className="w-full sm:w-auto"
               >
                 <Mail className="w-4 h-4" />
                 <span>Generate Complaint</span>
@@ -231,6 +233,7 @@ export const IssueDetailPage: React.FC = () => {
                   variant="outline"
                   size="md"
                   onClick={() => setShowReopenForm((prev) => !prev)}
+                  className="w-full sm:w-auto"
                 >
                   <RotateCcw className="w-4 h-4" />
                   <span>Reopen Issue</span>
@@ -279,7 +282,7 @@ export const IssueDetailPage: React.FC = () => {
                 Marking an issue Resolved requires uploading an after photo.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0 w-full sm:w-auto">
               {[IssueStatus.PENDING, IssueStatus.IN_PROGRESS, IssueStatus.RESOLVED].map((status) => {
                 const active = issue.status === status;
                 return (
@@ -287,7 +290,7 @@ export const IssueDetailPage: React.FC = () => {
                     key={status}
                     type="button"
                     onClick={() => handleStatusSelect(status)}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`flex-1 sm:flex-none min-h-[44px] sm:min-h-[34px] px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                       active
                         ? 'bg-white text-[#0B1B3B] shadow-sm'
                         : 'text-slate-600 hover:text-[#0B1B3B]'
@@ -472,7 +475,7 @@ export const IssueDetailPage: React.FC = () => {
               issues={[issue]}
               center={[issue.lat, issue.lng]}
               zoom={16}
-              heightClass="h-[290px]"
+              heightClass="h-[250px] sm:h-[290px]"
             />
           </Card>
         </div>

@@ -105,7 +105,7 @@ export const RegisterPage: React.FC = () => {
       </div>
 
       {/* Right form panel */}
-      <div className="lg:col-span-7 flex flex-col justify-center px-4 sm:px-8 py-10">
+      <div className="lg:col-span-7 flex flex-col justify-center px-4 sm:px-8 py-8 pb-[max(2.5rem,env(safe-area-inset-bottom))]">
         <div className="w-full max-w-lg mx-auto">
           <div className="lg:hidden mb-8">
             <Link to="/">
@@ -137,11 +137,11 @@ export const RegisterPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-3 pt-2">
-                <ButtonLink to="/citizen" variant="primary" size="md">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3 pt-2">
+                <ButtonLink to="/citizen" variant="primary" size="md" className="w-full sm:w-auto">
                   Preview Citizen Dashboard
                 </ButtonLink>
-                <ButtonLink to="/login" variant="secondary" size="md">
+                <ButtonLink to="/login" variant="secondary" size="md" className="w-full sm:w-auto">
                   Return to Sign In
                 </ButtonLink>
               </div>

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { LogOut, Menu, X } from 'lucide-react';
 import { Logo } from '../ui/Logo';
+import { MobileBottomNav } from './MobileBottomNav';
 
 export interface SidebarNavItem {
   label: string;
@@ -47,7 +48,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         <button
           type="button"
           onClick={() => setSidebarOpen(false)}
-          className="lg:hidden p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-white/10"
+          className="lg:hidden inline-flex items-center justify-center w-11 h-11 rounded-md text-slate-300 hover:text-white hover:bg-white/10"
           aria-label="Close sidebar"
         >
           <X className="w-5 h-5" />
@@ -68,7 +69,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               end={item.end}
               onClick={() => setSidebarOpen(false)}
               className={({ isActive }) =>
-                `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+                `flex items-center gap-3 min-h-[44px] px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
                   isActive
                     ? 'bg-[#2563EB] text-white'
                     : 'text-slate-300 hover:text-white hover:bg-white/10'
@@ -100,7 +101,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         <button
           type="button"
           onClick={handleSignOut}
-          className="w-full flex items-center justify-center gap-2 h-9 px-3 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+          className="w-full flex items-center justify-center gap-2 min-h-[44px] px-3 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
         >
           <LogOut className="w-3.5 h-3.5" strokeWidth={1.8} />
           <span>Sign Out</span>
@@ -118,13 +119,13 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
 
       {/* Mobile drawer */}
       {sidebarOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
+        <div className="fixed inset-0 z-[800] lg:hidden flex">
           <div
             className="fixed inset-0 bg-[#071229]/60"
             onClick={() => setSidebarOpen(false)}
             aria-hidden="true"
           />
-          <aside className="relative w-64 max-w-[80vw] h-full shadow-xl">
+          <aside className="relative w-72 max-w-[85vw] h-full shadow-xl pb-[env(safe-area-inset-bottom)] bg-[#0B1B3B]">
             {renderSidebarContent()}
           </aside>
         </div>
@@ -132,31 +133,37 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
 
       {/* Main viewport */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 h-16 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-[700] min-h-16 bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-2 sm:py-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
-              className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#0B1B3B] hover:bg-slate-100 shrink-0"
+              className="lg:hidden inline-flex items-center justify-center w-11 h-11 rounded-lg text-[#0B1B3B] hover:bg-slate-100 shrink-0"
               aria-label="Open navigation menu"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div className="min-w-0">
-              <p className="text-xs text-slate-500 truncate">{breadcrumb}</p>
-              <h1 className="font-display text-base sm:text-lg font-semibold text-[#0B1B3B] truncate">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] sm:text-xs text-slate-500 truncate">{breadcrumb}</p>
+              <h1 className="font-display text-base sm:text-lg font-semibold text-[#0B1B3B] truncate leading-tight">
                 {pageTitle}
               </h1>
             </div>
           </div>
 
-          {headerAction && <div className="shrink-0">{headerAction}</div>}
+          {headerAction && (
+            <div className="w-full sm:w-auto sm:shrink-0 flex flex-wrap items-center gap-2">
+              {headerAction}
+            </div>
+          )}
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-3.5 sm:p-6 lg:p-8 pb-[calc(88px+env(safe-area-inset-bottom))] lg:pb-8 max-w-7xl w-full mx-auto min-w-0">
           {children}
         </main>
       </div>
+
+      <MobileBottomNav />
     </div>
   );
 };

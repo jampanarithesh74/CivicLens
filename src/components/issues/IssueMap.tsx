@@ -50,7 +50,7 @@ interface IssueMapProps {
 
 export const IssueMap: React.FC<IssueMapProps> = ({
   issues,
-  heightClass = 'h-[360px]',
+  heightClass = 'h-[260px] sm:h-[360px]',
   center = DEFAULT_MAP_CENTER,
   zoom = 13,
   selectedPosition = null,
@@ -75,10 +75,17 @@ export const IssueMap: React.FC<IssueMapProps> = ({
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
+    const isTouchDevice =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(pointer: coarse)').matches;
+
     const map = L.map(containerRef.current, {
       center,
       zoom,
-      scrollWheelZoom: true,
+      scrollWheelZoom: !isTouchDevice,
+      dragging: true,
+      tapHold: false,
     });
 
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -92,10 +99,16 @@ export const IssueMap: React.FC<IssueMapProps> = ({
 
     const timer = window.setTimeout(() => {
       map.invalidateSize();
-    }, 120);
+    }, 150);
+
+    const handleResize = () => {
+      map.invalidateSize();
+    };
+    window.addEventListener('resize', handleResize);
 
     return () => {
       window.clearTimeout(timer);
+      window.removeEventListener('resize', handleResize);
       map.remove();
       mapRef.current = null;
       markersLayerRef.current = null;
@@ -146,13 +159,13 @@ export const IssueMap: React.FC<IssueMapProps> = ({
       });
 
       const buttonHtml = onIssueClickRef.current
-        ? `<button type="button" data-issue-id="${escapeHtml(issue.id)}" style="margin-top:8px;display:inline-flex;align-items:center;padding:5px 10px;border-radius:6px;background:#2563EB;color:#FFFFFF;font-size:12px;font-weight:500;border:none;cursor:pointer;">View Details</button>`
+        ? `<button type="button" data-issue-id="${escapeHtml(issue.id)}" style="margin-top:8px;display:inline-flex;align-items:center;min-height:38px;padding:6px 12px;border-radius:6px;background:#2563EB;color:#FFFFFF;font-size:12px;font-weight:500;border:none;cursor:pointer;">View Details</button>`
         : '';
 
       marker.bindPopup(
-        `<div style="min-width:190px;font-family:'Public Sans',system-ui,sans-serif;">
+        `<div style="min-width:175px;max-width:240px;font-family:'Public Sans',system-ui,sans-serif;">
           <div style="font-size:11px;color:#64748B;margin-bottom:3px;">${escapeHtml(issue.id)} · ${escapeHtml(issue.category)}</div>
-          <div style="font-size:13px;font-weight:600;color:#0B1B3B;line-height:1.3;margin-bottom:4px;">${escapeHtml(issue.title)}</div>
+          <div style="font-size:13px;font-weight:600;color:#0B1B3B;line-height:1.3;margin-bottom:4px;word-break:break-word;">${escapeHtml(issue.title)}</div>
           <div style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:#0B1B3B;">
             <span style="width:8px;height:8px;border-radius:999px;background:${style.fill};display:inline-block;"></span>
             ${escapeHtml(style.label)}
@@ -219,42 +232,42 @@ export const IssueMap: React.FC<IssueMapProps> = ({
   const showEmptyNotice = !selectable && issues.length === 0;
 
   return (
-    <div className={`rounded-xl overflow-hidden border border-slate-200 bg-white ${className}`}>
-      <div className="relative">
+    <div className={`rounded-xl overflow-hidden border border-slate-200 bg-white relative z-0 ${className}`}>
+      <div className="relative isolate">
         <div ref={containerRef} className={`w-full ${heightClass} z-0`} />
         {showEmptyNotice && (
-          <div className="pointer-events-none absolute inset-x-4 bottom-4 z-[400] flex justify-center">
-            <div className="inline-flex items-center gap-2 rounded-lg bg-white/95 border border-slate-200 shadow-sm px-3.5 py-2 text-xs text-slate-700">
-              <MapPin className="w-3.5 h-3.5 text-[#2563EB] shrink-0" strokeWidth={1.8} />
-              <span>{emptyMessage}</span>
+          <div className="pointer-events-none absolute inset-x-3 bottom-3 z-[30] flex justify-center">
+            <div className="inline-flex items-start sm:items-center gap-2 rounded-lg bg-white/95 border border-slate-200 shadow-sm px-3 py-2 text-xs text-slate-700 max-w-full">
+              <MapPin className="w-3.5 h-3.5 text-[#2563EB] shrink-0 mt-0.5 sm:mt-0" strokeWidth={1.8} />
+              <span className="leading-snug">{emptyMessage}</span>
             </div>
           </div>
         )}
       </div>
 
       {showLegend && (
-        <div className="px-4 py-2.5 border-t border-slate-200 bg-[#F8FAFC] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-          <div className="flex flex-wrap items-center gap-4">
-            <span className="inline-flex items-center gap-1.5">
+        <div className="px-3.5 sm:px-4 py-2.5 border-t border-slate-200 bg-[#F8FAFC] flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-xs text-slate-600">
+          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
               <span className="w-2.5 h-2.5 rounded-full bg-[#DC2626]" aria-hidden="true" />
               Pending
             </span>
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
               <span className="w-2.5 h-2.5 rounded-full bg-[#EAB308]" aria-hidden="true" />
               In Progress
             </span>
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
               <span className="w-2.5 h-2.5 rounded-full bg-[#16A34A]" aria-hidden="true" />
               Resolved
             </span>
             {selectable && (
-              <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#2563EB]" aria-hidden="true" />
                 Your new pin
               </span>
             )}
           </div>
-          <span className="text-slate-500 tabular-nums">
+          <span className="text-slate-500 tabular-nums whitespace-nowrap">
             {issues.length} {issues.length === 1 ? 'pin' : 'pins'} mapped
           </span>
         </div>

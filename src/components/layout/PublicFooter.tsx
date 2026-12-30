@@ -4,8 +4,8 @@ import { Mail, MapPin, Phone } from 'lucide-react';
 import { Logo } from '../ui/Logo';
 
 export const PublicFooter: React.FC = () => (
-  <footer className="bg-[#0B1B3B] text-slate-300 border-t border-[#132852]">
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
+  <footer className="bg-[#0B1B3B] text-slate-300 border-t border-[#132852] pb-[calc(72px+env(safe-area-inset-bottom))] lg:pb-0">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-14">
       <div className="grid grid-cols-1 md:grid-cols-4 gap-10 pb-12 border-b border-white/10">
         <div className="md:col-span-1">
           <Logo variant="light" size="md" />

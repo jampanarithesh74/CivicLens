@@ -9,6 +9,7 @@ import { useIssues } from '../context/IssuesContext';
 import { IssueStatus } from '../types/civic';
 import { PublicHeader } from '../components/layout/PublicHeader';
 import { PublicFooter } from '../components/layout/PublicFooter';
+import { MobileBottomNav } from '../components/layout/MobileBottomNav';
 import { ButtonLink } from '../components/ui/Button';
 import { IssueImage } from '../components/ui/IssueImage';
 
@@ -91,12 +92,12 @@ export const LandingPage: React.FC = () => {
                   stay safe and maintenance teams act on clear evidence.
                 </p>
 
-                <div className="flex flex-wrap items-center gap-3">
-                  <ButtonLink to="/citizen/report" variant="primary" size="lg">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
+                  <ButtonLink to="/citizen/report" variant="primary" size="lg" className="w-full sm:w-auto">
                     Report an Issue
                     <ArrowRight className="w-4 h-4" />
                   </ButtonLink>
-                  <ButtonLink to="/citizen/explore" variant="secondary" size="lg">
+                  <ButtonLink to="/citizen/explore" variant="secondary" size="lg" className="w-full sm:w-auto">
                     Explore Issues
                   </ButtonLink>
                 </div>
@@ -262,15 +263,15 @@ export const LandingPage: React.FC = () => {
                 the administrator overview console to manage and resolve complaints.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-3 shrink-0">
-              <ButtonLink to="/citizen/report" variant="primary" size="lg">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 shrink-0 w-full lg:w-auto">
+              <ButtonLink to="/citizen/report" variant="primary" size="lg" className="w-full sm:w-auto">
                 Report an Issue
               </ButtonLink>
               <ButtonLink
                 to="/admin"
                 variant="secondary"
                 size="lg"
-                className="bg-white/10 text-white border-white/20 hover:bg-white/20"
+                className="bg-white/10 text-white border-white/20 hover:bg-white/20 w-full sm:w-auto"
               >
                 Open Admin View
               </ButtonLink>
@@ -280,6 +281,7 @@ export const LandingPage: React.FC = () => {
       </main>
 
       <PublicFooter />
+      <MobileBottomNav />
     </div>
   );
 };
