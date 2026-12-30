@@ -118,6 +118,10 @@ export function getFirebaseProjectId(): string {
   return activeConfig.projectId || '';
 }
 
+export function getFirebaseDatabaseIdLabel(): string {
+  return sanitizeDatabaseId(activeConfig.firestoreDatabaseId) || '(default)';
+}
+
 export function getMissingFirebaseEnvKeys(): string[] {
   return [...missingKeysState];
 }
@@ -230,8 +234,12 @@ export enum OperationType {
 
 export interface FirestoreErrorInfo {
   error: string;
+  errorCode: string | null;
   operationType: OperationType;
   path: string | null;
+  batchPaths?: string[];
+  projectId: string | null;
+  databaseId: string;
   authInfo: {
     userId?: string | null;
     email?: string | null;
@@ -245,16 +253,29 @@ export interface FirestoreErrorInfo {
   };
 }
 
+export function extractFirebaseErrorCode(error: unknown): string | null {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === 'string' && code.length > 0) return code;
+  }
+  return null;
+}
+
 export function buildFirestoreErrorInfo(
   error: unknown,
   operationType: OperationType,
   path: string | null,
+  batchPaths?: string[],
 ): FirestoreErrorInfo {
   const user = authInstance?.currentUser ?? null;
   return {
     error: error instanceof Error ? error.message : String(error),
+    errorCode: extractFirebaseErrorCode(error),
     operationType,
     path,
+    ...(batchPaths && batchPaths.length > 0 ? { batchPaths } : {}),
+    projectId: activeConfig.projectId || null,
+    databaseId: getFirebaseDatabaseIdLabel(),
     authInfo: {
       userId: user?.uid ?? null,
       email: user?.email ?? null,

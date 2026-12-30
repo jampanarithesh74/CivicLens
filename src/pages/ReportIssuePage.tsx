@@ -40,6 +40,18 @@ import { PrototypeNotice } from '../components/ui/StateViews';
 
 const CATEGORY_OPTIONS = Object.values(IssueCategory);
 const SEVERITY_OPTIONS = Object.values(IssueSeverity);
+const ALLOWED_UPLOAD_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+const FIELD_LIMITS = {
+  titleMin: 5,
+  titleMax: 120,
+  descriptionMin: 15,
+  descriptionMax: 1500,
+  severityReasonMax: 300,
+  locationMin: 1,
+  locationMax: 250,
+  districtMax: 120,
+} as const;
 
 interface AnalysisResult {
   isCivicIssue: boolean;
@@ -60,7 +72,9 @@ interface FormErrors {
   title?: string;
   category?: string;
   description?: string;
+  severityReason?: string;
   location?: string;
+  district?: string;
   image?: string;
 }
 
@@ -268,11 +282,12 @@ export const ReportIssuePage: React.FC = () => {
     const file = event.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
+    if (!ALLOWED_UPLOAD_TYPES.has(file.type)) {
       setErrors((prev) => ({
         ...prev,
-        image: 'Please select a valid image file (JPG, PNG, or WebP).',
+        image: 'Unsupported image format. Please select a JPG, PNG, or WebP photo.',
       }));
+      if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
 
@@ -280,6 +295,9 @@ export const ReportIssuePage: React.FC = () => {
     setErrors((prev) => ({ ...prev, image: undefined }));
     try {
       const compressed = await compressImageToDataUrl(file);
+      if (!/^data:image\/(jpeg|webp|png);base64,/.test(compressed)) {
+        throw new Error('Unsupported image format. Please select a JPG, PNG, or WebP photo.');
+      }
       setPreviewUrl(compressed);
       setSelectedFileName(file.name);
       setCaptureSource('gallery');
@@ -288,12 +306,16 @@ export const ReportIssuePage: React.FC = () => {
       setLocationVerified(false);
       setProcessingImage(false);
       void runAiAnalysis(compressed);
-    } catch {
+    } catch (err) {
       setProcessingImage(false);
       setErrors((prev) => ({
         ...prev,
-        image: 'Could not read that image file. Try another photo.',
+        image:
+          err instanceof Error && err.message
+            ? err.message
+            : 'Could not read that image file. Try a JPG, PNG, or WebP photo.',
       }));
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -367,18 +389,40 @@ export const ReportIssuePage: React.FC = () => {
 
   const validate = () => {
     const next: FormErrors = {};
+    const trimmedTitle = title.trim();
+    const trimmedDesc = description.trim();
+    const trimmedReason = severityReason.trim();
+    const trimmedAddress = address.trim();
+    const trimmedDistrict = district.trim();
+
     if (!category) {
       next.category = 'Select an issue category.';
     }
-    if (!title.trim() || title.trim().length < 5) {
-      next.title = 'Enter a short summary title (at least 5 characters).';
+    if (!trimmedTitle || trimmedTitle.length < FIELD_LIMITS.titleMin) {
+      next.title = `Enter a short summary title (at least ${FIELD_LIMITS.titleMin} characters).`;
+    } else if (trimmedTitle.length > FIELD_LIMITS.titleMax) {
+      next.title = `Title must be ${FIELD_LIMITS.titleMax} characters or fewer.`;
     }
-    if (!description.trim() || description.trim().length < 15) {
-      next.description = 'Describe the issue in at least 15 characters.';
+    if (!trimmedDesc || trimmedDesc.length < FIELD_LIMITS.descriptionMin) {
+      next.description = `Describe the issue in at least ${FIELD_LIMITS.descriptionMin} characters.`;
+    } else if (trimmedDesc.length > FIELD_LIMITS.descriptionMax) {
+      next.description = `Description must be ${FIELD_LIMITS.descriptionMax} characters or fewer.`;
     }
-    if (!address.trim()) {
+    if (trimmedReason.length > FIELD_LIMITS.severityReasonMax) {
+      next.severityReason = `Severity reason must be ${FIELD_LIMITS.severityReasonMax} characters or fewer.`;
+    }
+    if (!trimmedAddress) {
       next.location = 'Provide a street address or intersection.';
+    } else if (trimmedAddress.length > FIELD_LIMITS.locationMax) {
+      next.location = `Street address must be ${FIELD_LIMITS.locationMax} characters or fewer.`;
     }
+    if (trimmedDistrict.length > FIELD_LIMITS.districtMax) {
+      next.district = `Ward / District must be ${FIELD_LIMITS.districtMax} characters or fewer.`;
+    }
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+      next.location = 'Selected map coordinates are invalid. Click on the map to pick a valid location.';
+    }
+
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -480,7 +524,7 @@ export const ReportIssuePage: React.FC = () => {
               ref={fileInputRef}
               id="issue-photo-input"
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp"
               onChange={handleFileChange}
               className="sr-only"
             />
@@ -781,11 +825,29 @@ export const ReportIssuePage: React.FC = () => {
                 <input
                   id="severity-reason"
                   type="text"
+                  maxLength={FIELD_LIMITS.severityReasonMax}
                   value={severityReason}
-                  onChange={(e) => setSeverityReason(e.target.value)}
+                  onChange={(e) => {
+                    setSeverityReason(e.target.value);
+                    if (errors.severityReason) {
+                      setErrors((prev) => ({ ...prev, severityReason: undefined }));
+                    }
+                  }}
                   placeholder="One-line explanation for this severity level"
-                  className="w-full h-10 px-3.5 rounded-lg border border-slate-300 text-sm text-[#0B1B3B] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                  className={`w-full h-10 px-3.5 rounded-lg border text-sm text-[#0B1B3B] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB] ${
+                    errors.severityReason ? 'border-red-500' : 'border-slate-300'
+                  }`}
                 />
+                <div className="mt-1 flex items-center justify-between gap-4">
+                  {errors.severityReason ? (
+                    <p className="text-xs text-red-700">{errors.severityReason}</p>
+                  ) : (
+                    <span className="text-[11px] text-slate-400">Optional</span>
+                  )}
+                  <span className="text-[11px] text-slate-400 font-mono tabular-nums">
+                    {severityReason.length}/{FIELD_LIMITS.severityReasonMax}
+                  </span>
+                </div>
               </div>
             </div>
           </Card>
@@ -808,6 +870,7 @@ export const ReportIssuePage: React.FC = () => {
               <input
                 id="issue-title"
                 type="text"
+                maxLength={FIELD_LIMITS.titleMax}
                 value={title}
                 onChange={(e) => {
                   setTitle(e.target.value);
@@ -818,7 +881,18 @@ export const ReportIssuePage: React.FC = () => {
                   errors.title ? 'border-red-500' : 'border-slate-300'
                 }`}
               />
-              {errors.title && <p className="mt-1 text-xs text-red-700">{errors.title}</p>}
+              <div className="mt-1.5 flex items-center justify-between gap-4">
+                {errors.title ? (
+                  <p className="text-xs text-red-700">{errors.title}</p>
+                ) : (
+                  <p className="text-xs text-slate-500">
+                    {FIELD_LIMITS.titleMin}–{FIELD_LIMITS.titleMax} characters
+                  </p>
+                )}
+                <span className="text-xs text-slate-400 font-mono tabular-nums">
+                  {title.length}/{FIELD_LIMITS.titleMax}
+                </span>
+              </div>
             </div>
 
             <div>
@@ -828,6 +902,7 @@ export const ReportIssuePage: React.FC = () => {
               <textarea
                 id="issue-description"
                 rows={4}
+                maxLength={FIELD_LIMITS.descriptionMax}
                 value={description}
                 onChange={(e) => {
                   setDescription(e.target.value);
@@ -842,10 +917,12 @@ export const ReportIssuePage: React.FC = () => {
                 {errors.description ? (
                   <p className="text-xs text-red-700">{errors.description}</p>
                 ) : (
-                  <p className="text-xs text-slate-500">Minimum 15 characters</p>
+                  <p className="text-xs text-slate-500">
+                    {FIELD_LIMITS.descriptionMin}–{FIELD_LIMITS.descriptionMax} characters
+                  </p>
                 )}
                 <span className="text-xs text-slate-400 font-mono tabular-nums">
-                  {description.length} chars
+                  {description.length}/{FIELD_LIMITS.descriptionMax}
                 </span>
               </div>
             </div>
@@ -908,6 +985,7 @@ export const ReportIssuePage: React.FC = () => {
                 <input
                   id="issue-address"
                   type="text"
+                  maxLength={FIELD_LIMITS.locationMax}
                   value={address}
                   onChange={(e) => {
                     setAddress(e.target.value);
@@ -918,7 +996,16 @@ export const ReportIssuePage: React.FC = () => {
                     errors.location ? 'border-red-500' : 'border-slate-300'
                   }`}
                 />
-                {errors.location && <p className="mt-1 text-xs text-red-700">{errors.location}</p>}
+                <div className="mt-1 flex items-center justify-between gap-4">
+                  {errors.location ? (
+                    <p className="text-xs text-red-700">{errors.location}</p>
+                  ) : (
+                    <span className="text-[11px] text-slate-400">Required</span>
+                  )}
+                  <span className="text-[11px] text-slate-400 font-mono tabular-nums">
+                    {address.length}/{FIELD_LIMITS.locationMax}
+                  </span>
+                </div>
               </div>
 
               <div>
@@ -928,11 +1015,27 @@ export const ReportIssuePage: React.FC = () => {
                 <input
                   id="issue-district"
                   type="text"
+                  maxLength={FIELD_LIMITS.districtMax}
                   value={district}
-                  onChange={(e) => setDistrict(e.target.value)}
+                  onChange={(e) => {
+                    setDistrict(e.target.value);
+                    if (errors.district) setErrors((prev) => ({ ...prev, district: undefined }));
+                  }}
                   placeholder="Central District"
-                  className="w-full h-11 px-3.5 rounded-lg border border-slate-300 text-sm text-[#0B1B3B] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                  className={`w-full h-11 px-3.5 rounded-lg border text-sm text-[#0B1B3B] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB] ${
+                    errors.district ? 'border-red-500' : 'border-slate-300'
+                  }`}
                 />
+                <div className="mt-1 flex items-center justify-between gap-4">
+                  {errors.district ? (
+                    <p className="text-xs text-red-700">{errors.district}</p>
+                  ) : (
+                    <span className="text-[11px] text-slate-400">Optional</span>
+                  )}
+                  <span className="text-[11px] text-slate-400 font-mono tabular-nums">
+                    {district.length}/{FIELD_LIMITS.districtMax}
+                  </span>
+                </div>
               </div>
             </div>
 

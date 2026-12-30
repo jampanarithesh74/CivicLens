@@ -133,7 +133,9 @@ export function compressImageToDataUrl(
         }
         resolve(await compressDataUrlForFirestore(firstPass));
       } catch {
-        resolve(dataUrl);
+        reject(
+          new Error('Unsupported or unreadable image format. Please choose a JPG, PNG, or WebP photo.'),
+        );
       }
     };
     reader.readAsDataURL(file);

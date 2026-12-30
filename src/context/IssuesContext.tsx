@@ -50,6 +50,7 @@ import {
   getDb,
   getFirebaseAuth,
   getFirebaseConfigErrorMessage,
+  getFirebaseDatabaseIdLabel,
   getFirebaseProjectId,
   isFirebaseReady,
   isOfflineError,
@@ -214,11 +215,16 @@ function clearLegacyLocalAuthKeys(): void {
   }
 }
 
-function formatUserFriendlyFirebaseError(error: unknown, fallback: string): string {
+function formatUserFriendlyFirebaseError(
+  error: unknown,
+  fallback: string,
+  context?: { operation?: string; path?: string },
+): string {
   const raw = error instanceof Error ? error.message : String(error);
   const lower = raw.toLowerCase();
 
   const projectId = getFirebaseProjectId();
+  const databaseId = getFirebaseDatabaseIdLabel();
   if (isAuthSetupError(error)) {
     return formatAuthError(error, 'guest', projectId);
   }
@@ -232,15 +238,21 @@ function formatUserFriendlyFirebaseError(error: unknown, fallback: string): stri
     return 'Unable to reach Cloud Firestore. Check your internet connection and tap Retry.';
   }
   if (lower.includes('permission-denied') || lower.includes('missing or insufficient permissions')) {
-    return 'Permission denied by Firestore security rules. Make sure your account has access to this action.';
+    const target = projectId ? `${projectId} / ${databaseId}` : databaseId;
+    const where =
+      context?.operation && context?.path
+        ? ` (${context.operation} ${context.path} on ${target})`
+        : ` (${target})`;
+    return `Permission denied by Firestore security rules${where}. Confirm the latest firestore.rules are published to that exact project and database, and that your account has access to this action.`;
   }
   return fallback;
 }
 
-function detectMimeType(dataUrl: string): 'image/jpeg' | 'image/webp' | 'image/png' {
-  if (dataUrl.startsWith('data:image/webp')) return 'image/webp';
-  if (dataUrl.startsWith('data:image/png')) return 'image/png';
-  return 'image/jpeg';
+function detectMimeType(dataUrl: string): 'image/jpeg' | 'image/webp' | 'image/png' | null {
+  if (dataUrl.startsWith('data:image/jpeg;base64,')) return 'image/jpeg';
+  if (dataUrl.startsWith('data:image/webp;base64,')) return 'image/webp';
+  if (dataUrl.startsWith('data:image/png;base64,')) return 'image/png';
+  return null;
 }
 
 function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
@@ -381,6 +393,16 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           return;
         }
 
+        // Ensure the Auth ID token is minted before triggering any Firestore reads/writes.
+        try {
+          await currentUser.getIdToken();
+        } catch (err) {
+          if (isOfflineError(err)) {
+            setIsOffline(true);
+          }
+        }
+        if (!active) return;
+
         setUser(currentUser);
         setNeedsAnonymousAuthSetup(false);
         setAdminCheckDone(false);
@@ -474,6 +496,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           formatUserFriendlyFirebaseError(
             error,
             'Could not load civic issues from Cloud Firestore. Tap Retry to try again.',
+            { operation: OperationType.LIST, path: 'issues' },
           ),
         );
       },
@@ -823,11 +846,18 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!ready || !firebaseAuth) {
       throw new Error(getFirebaseConfigErrorMessage());
     }
-    if (firebaseAuth.currentUser?.uid) return firebaseAuth.currentUser.uid;
-    const cred = await signInAnonymously(firebaseAuth);
-    setUser(cred.user);
-    setNeedsAnonymousAuthSetup(false);
-    return cred.user.uid;
+    // Wait for Firebase Auth to finish restoring any existing session before checking currentUser.
+    await firebaseAuth.authStateReady();
+    let activeUser = firebaseAuth.currentUser;
+    if (!activeUser) {
+      const cred = await signInAnonymously(firebaseAuth);
+      activeUser = cred.user;
+      setUser(activeUser);
+      setNeedsAnonymousAuthSetup(false);
+    }
+    // Guarantee the auth JWT is ready for Firestore security rules evaluation.
+    await activeUser.getIdToken();
+    return activeUser.uid;
   }, []);
 
   const addIssue = useCallback(
@@ -883,12 +913,52 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }`,
       };
 
+      // Pre-flight validation mirroring firestore.rules (fail clearly before writing).
+      const trimmedTitle = input.title.trim();
+      const trimmedDescription = input.description.trim();
+      const trimmedLocation = input.location.trim();
+      const trimmedDistrict = (input.district.trim() || 'Central District');
+      const trimmedReason = input.severityReason?.trim() || '';
+
+      if (trimmedTitle.length < 5 || trimmedTitle.length > 120) {
+        throw new Error('Title must be between 5 and 120 characters.');
+      }
+      if (trimmedDescription.length < 15 || trimmedDescription.length > 1500) {
+        throw new Error('Description must be between 15 and 1500 characters.');
+      }
+      if (trimmedLocation.length < 1 || trimmedLocation.length > 250) {
+        throw new Error('Street address must be between 1 and 250 characters.');
+      }
+      if (trimmedDistrict.length > 120) {
+        throw new Error('Ward / District must be 120 characters or fewer.');
+      }
+      if (trimmedReason.length > 300) {
+        throw new Error('Severity reason must be 300 characters or fewer.');
+      }
+      if (
+        !Number.isFinite(input.lat) ||
+        input.lat < -90 ||
+        input.lat > 90 ||
+        !Number.isFinite(input.lng) ||
+        input.lng < -180 ||
+        input.lng > 180
+      ) {
+        throw new Error('Map coordinates must be valid latitude (-90..90) and longitude (-180..180).');
+      }
+
       // Compress before-photo separately so issue metadata stays tiny and photo stays well under 1 MB.
       const rawImage = input.imageUrl?.trim() || '';
       const isUploadedDataUrl = rawImage.startsWith('data:image/');
       let compressedBeforePhoto = '';
+      let beforePhotoMime: 'image/jpeg' | 'image/webp' | 'image/png' | null = null;
       if (isUploadedDataUrl) {
         compressedBeforePhoto = await compressDataUrlForFirestore(rawImage);
+        beforePhotoMime = detectMimeType(compressedBeforePhoto);
+        if (!beforePhotoMime) {
+          const msg = 'Unsupported image format. Please capture a photo or upload a JPG, PNG, or WebP image.';
+          setSyncError(msg);
+          throw new Error(msg);
+        }
         if (compressedBeforePhoto.length > MAX_PHOTO_DOC_BYTES) {
           const msg = 'Compressed photo is still too large for Firestore (must be under 750 KB). Please try a smaller photo.';
           setSyncError(msg);
@@ -902,15 +972,13 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const issueDocData = stripUndefined({
         id,
-        title: input.title.trim().slice(0, 120),
-        description: input.description.trim().slice(0, 1500),
+        title: trimmedTitle,
+        description: trimmedDescription,
         category: input.category,
         department,
         status: IssueStatus.PENDING,
         severity: input.severity,
-        severityReason: input.severityReason?.trim()
-          ? input.severityReason.trim().slice(0, 300)
-          : undefined,
+        severityReason: trimmedReason || undefined,
         aiAnalyzed: Boolean(input.aiAnalyzed),
         captureSource: input.captureSource ?? 'gallery',
         capturedAt: timestamp.slice(0, 80),
@@ -919,8 +987,8 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             ? Math.min(100000, Math.max(0, Math.round(input.gpsAccuracyMeters)))
             : undefined,
         locationVerified: Boolean(input.locationVerified),
-        location: input.location.trim().slice(0, 250),
-        district: (input.district.trim() || 'Central District').slice(0, 120),
+        location: trimmedLocation,
+        district: trimmedDistrict,
         lat: input.lat,
         lng: input.lng,
         coordinates: formatCoordinates(input.lat, input.lng),
@@ -937,6 +1005,12 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         reopenedCount: 0,
         timeline: [initialEvent],
       });
+
+      const batchPaths = [
+        `issues/${id}`,
+        `issues/${id}/upvotes/${activeUid}`,
+        `users/${activeUid}/upvotes/${id}`,
+      ];
 
       const batch = writeBatch(firestoreDb);
       const issueRef = doc(firestoreDb, 'issues', id);
@@ -955,13 +1029,14 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         createdAt: serverTimestamp(),
       });
 
-      if (isUploadedDataUrl && compressedBeforePhoto) {
+      if (isUploadedDataUrl && compressedBeforePhoto && beforePhotoMime) {
+        batchPaths.push(`issues/${id}/photos/before`);
         const photoRef = doc(firestoreDb, 'issues', id, 'photos', 'before');
         batch.set(photoRef, {
           issueId: id,
           kind: 'before',
           dataUrl: compressedBeforePhoto,
-          mimeType: detectMimeType(compressedBeforePhoto),
+          mimeType: beforePhotoMime,
           byteSize: compressedBeforePhoto.length,
           uploadedByUid: activeUid,
           createdAt: serverTimestamp(),
@@ -975,11 +1050,17 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           photoCacheRef.current.set(`${id}:before`, compressedBeforePhoto);
         }
       } catch (error) {
-        const info = buildFirestoreErrorInfo(error, OperationType.CREATE, `issues/${id}`);
+        const info = buildFirestoreErrorInfo(
+          error,
+          OperationType.CREATE,
+          `issues/${id}`,
+          batchPaths,
+        );
         console.error('Firestore Error:', JSON.stringify(info));
         const friendly = formatUserFriendlyFirebaseError(
           error,
           'Could not save your issue to Firestore. Please try again.',
+          { operation: OperationType.CREATE, path: batchPaths.join(', ') },
         );
         setSyncError(friendly);
         throw new Error(friendly);
@@ -1068,16 +1149,19 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         await batch.commit();
       } catch (error) {
+        const failedUid = getFirebaseAuth()?.currentUser?.uid || '?';
         const info = buildFirestoreErrorInfo(
           error,
           OperationType.UPDATE,
           `issues/${id}/upvotes`,
+          [`issues/${id}`, `issues/${id}/upvotes/${failedUid}`, `users/${failedUid}/upvotes/${id}`],
         );
         console.error('Firestore Error:', JSON.stringify(info));
         setSyncError(
           formatUserFriendlyFirebaseError(
             error,
             'Could not update your upvote right now. Please try again.',
+            { operation: OperationType.UPDATE, path: `issues/${id}/upvotes` },
           ),
         );
       } finally {
@@ -1150,6 +1234,13 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       let compressedAfterPhoto = '';
       if (nextStatus === IssueStatus.RESOLVED && options?.afterImageUrl) {
         compressedAfterPhoto = await compressDataUrlForFirestore(options.afterImageUrl);
+        const afterMime = detectMimeType(compressedAfterPhoto);
+        if (!afterMime) {
+          return {
+            ok: false,
+            error: 'Unsupported after-photo format. Please upload a JPG, PNG, or WebP image.',
+          };
+        }
         if (compressedAfterPhoto.length > MAX_PHOTO_DOC_BYTES) {
           return {
             ok: false,
@@ -1163,7 +1254,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (existingAfterSnap.exists()) {
           batch.update(afterPhotoRef, {
             dataUrl: compressedAfterPhoto,
-            mimeType: detectMimeType(compressedAfterPhoto),
+            mimeType: afterMime,
             byteSize: compressedAfterPhoto.length,
             uploadedByUid: activeUid,
             updatedAt: serverTimestamp(),
@@ -1173,7 +1264,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             issueId: id,
             kind: 'after',
             dataUrl: compressedAfterPhoto,
-            mimeType: detectMimeType(compressedAfterPhoto),
+            mimeType: afterMime,
             byteSize: compressedAfterPhoto.length,
             uploadedByUid: activeUid,
             createdAt: serverTimestamp(),
@@ -1205,11 +1296,21 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         return { ok: true };
       } catch (error) {
-        const info = buildFirestoreErrorInfo(error, OperationType.UPDATE, `issues/${id}`);
+        const statusPaths =
+          nextStatus === IssueStatus.RESOLVED && options?.afterImageUrl
+            ? [`issues/${id}`, `issues/${id}/photos/after`]
+            : [`issues/${id}`];
+        const info = buildFirestoreErrorInfo(
+          error,
+          OperationType.UPDATE,
+          `issues/${id}`,
+          statusPaths,
+        );
         console.error('Firestore Error:', JSON.stringify(info));
         const friendly = formatUserFriendlyFirebaseError(
           error,
           'Could not update issue status in Firestore.',
+          { operation: OperationType.UPDATE, path: statusPaths.join(', ') },
         );
         setSyncError(friendly);
         return { ok: false, error: friendly };
@@ -1269,6 +1370,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const friendly = formatUserFriendlyFirebaseError(
           error,
           'Could not reassign department right now.',
+          { operation: OperationType.UPDATE, path: `issues/${id}` },
         );
         setSyncError(friendly);
         return { ok: false, error: friendly };
