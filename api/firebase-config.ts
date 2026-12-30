@@ -12,7 +12,7 @@ interface VercelResponse {
 function readEnv(...keys: string[]): string {
   for (const key of keys) {
     const val = process.env[key];
-    if (typeof val === 'string' && val.trim().length > 0) {
+    if (typeof val === 'string' && val.trim().length > 0 && !/^YOUR_[A-Z0-9_]+/i.test(val.trim())) {
       return val.trim();
     }
   }

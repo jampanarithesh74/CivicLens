@@ -152,6 +152,7 @@ export const IssueMap: React.FC<IssueMapProps> = ({
     const boundsPoints: [number, number][] = [];
 
     for (const issue of issues) {
+      if (!Number.isFinite(issue.lat) || !Number.isFinite(issue.lng)) continue;
       const style = STATUS_PIN_COLORS[issue.status];
       const marker = L.marker([issue.lat, issue.lng], {
         icon: createPinIcon(style.fill, style.stroke),

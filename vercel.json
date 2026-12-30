@@ -1,6 +1,10 @@
 {
+  "functions": {
+    "api/analyze-issue.ts": {
+      "maxDuration": 30
+    }
+  },
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/$1" },
     { "source": "/((?!api/|assets/|src/assets/|.*\\..*).*)", "destination": "/index.html" }
   ]
 }

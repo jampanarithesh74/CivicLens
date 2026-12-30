@@ -145,7 +145,7 @@ export const AdminDashboardPage: React.FC = () => {
   };
 
   const handleConfirmResolution = async (afterImageUrl: string, note: string) => {
-    if (!resolvingIssue) return;
+    if (!resolvingIssue) return { ok: false, error: 'No issue selected.' };
     const targetId = resolvingIssue.id;
     const result = await updateIssueStatus(targetId, IssueStatus.RESOLVED, {
       afterImageUrl,
@@ -154,9 +154,8 @@ export const AdminDashboardPage: React.FC = () => {
     if (result.ok) {
       setAdminFeedback(`${targetId} marked Resolved with after photo.`);
       setResolvingIssue(null);
-    } else if (result.error) {
-      setAdminFeedback(result.error);
     }
+    return result;
   };
 
   const handleDepartmentChange = async (issue: Issue, nextDepartment: string) => {

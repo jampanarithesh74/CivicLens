@@ -25,9 +25,15 @@ const REQUIRED_FIREBASE_ENV_KEYS = [
   'VITE_FIREBASE_APP_ID',
 ] as const;
 
+function isPlaceholderValue(value: string): boolean {
+  return /^YOUR_[A-Z0-9_]+/i.test(value.trim());
+}
+
 function readEnv(key: string): string {
   const val = (import.meta.env as Record<string, string | undefined>)[key];
-  return typeof val === 'string' ? val.trim() : '';
+  if (typeof val !== 'string') return '';
+  const trimmed = val.trim();
+  return isPlaceholderValue(trimmed) ? '' : trimmed;
 }
 
 function sanitizeDatabaseId(raw?: string): string | undefined {
@@ -193,7 +199,16 @@ export async function ensureFirebaseInitialized(forceRetry = false): Promise<boo
       }
 
       const cfg = payload.config;
-      if (!cfg.apiKey || !cfg.authDomain || !cfg.projectId || !cfg.appId) {
+      if (
+        !cfg.apiKey ||
+        !cfg.authDomain ||
+        !cfg.projectId ||
+        !cfg.appId ||
+        isPlaceholderValue(cfg.apiKey) ||
+        isPlaceholderValue(cfg.authDomain) ||
+        isPlaceholderValue(cfg.projectId) ||
+        isPlaceholderValue(cfg.appId)
+      ) {
         return false;
       }
 
@@ -314,7 +329,7 @@ export function isOfflineError(error: unknown): boolean {
 
 let connectionTested = false;
 
-export async function testFirestoreConnection(): Promise<{ offline: boolean }> {
+export async function testFirestoreConnection(force = false): Promise<{ offline: boolean }> {
   const db = getDb();
   if (!isFirebaseReady() || !db) {
     return { offline: false };
@@ -322,7 +337,7 @@ export async function testFirestoreConnection(): Promise<{ offline: boolean }> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return { offline: true };
   }
-  if (connectionTested) return { offline: false };
+  if (connectionTested && !force) return { offline: false };
   connectionTested = true;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));

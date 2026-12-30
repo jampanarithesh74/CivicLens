@@ -5,10 +5,18 @@ import { compressImageToDataUrl } from '../../utils/geo';
 import { Button } from '../ui/Button';
 import { IssueImage } from '../ui/IssueImage';
 
+const ALLOWED_UPLOAD_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const RESOLUTION_NOTE_MAX = 600;
+
+export type ResolveConfirmResult = { ok: boolean; error?: string } | void;
+
 interface ResolveIssueModalProps {
   issue: Issue;
   onClose: () => void;
-  onConfirm: (afterImageUrl: string, note: string) => void | Promise<void>;
+  onConfirm: (
+    afterImageUrl: string,
+    note: string,
+  ) => ResolveConfirmResult | Promise<ResolveConfirmResult>;
 }
 
 export const ResolveIssueModal: React.FC<ResolveIssueModalProps> = ({
@@ -19,7 +27,7 @@ export const ResolveIssueModal: React.FC<ResolveIssueModalProps> = ({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [afterImageUrl, setAfterImageUrl] = useState<string>(issue.afterImageUrl || '');
   const [fileName, setFileName] = useState<string>('');
-  const [note, setNote] = useState<string>(issue.resolutionNote || '');
+  const [note, setNote] = useState<string>((issue.resolutionNote || '').slice(0, RESOLUTION_NOTE_MAX));
   const [error, setError] = useState<string>('');
   const [processing, setProcessing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -27,8 +35,9 @@ export const ResolveIssueModal: React.FC<ResolveIssueModalProps> = ({
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setError('Please upload a valid image file (JPG, PNG, or WebP).');
+    if (!ALLOWED_UPLOAD_TYPES.has(file.type)) {
+      setError('Please upload a JPG, PNG, or WebP image file.');
+      if (inputRef.current) inputRef.current.value = '';
       return;
     }
 
@@ -36,10 +45,14 @@ export const ResolveIssueModal: React.FC<ResolveIssueModalProps> = ({
     setError('');
     try {
       const compressed = await compressImageToDataUrl(file);
+      if (!/^data:image\/(jpeg|webp|png);base64,/.test(compressed)) {
+        setError('Unsupported image format. Please upload a JPG, PNG, or WebP photo.');
+        return;
+      }
       setAfterImageUrl(compressed);
       setFileName(file.name);
     } catch {
-      setError('Could not process that image. Please try another file.');
+      setError('Could not process that image. Please try another JPG, PNG, or WebP file.');
     } finally {
       setProcessing(false);
     }
@@ -52,9 +65,19 @@ export const ResolveIssueModal: React.FC<ResolveIssueModalProps> = ({
       setError('An "after" photo is required to mark this issue as Resolved.');
       return;
     }
+    setError('');
     setSubmitting(true);
     try {
-      await onConfirm(afterImageUrl, note);
+      const result = await onConfirm(afterImageUrl, note.slice(0, RESOLUTION_NOTE_MAX));
+      if (result && !result.ok) {
+        setError(result.error || 'Could not mark this issue as Resolved. Please try again.');
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not mark this issue as Resolved. Please try again.',
+      );
     } finally {
       setSubmitting(false);
     }
@@ -113,7 +136,7 @@ export const ResolveIssueModal: React.FC<ResolveIssueModalProps> = ({
               <input
                 ref={inputRef}
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp"
                 onChange={handleFileChange}
                 className="sr-only"
               />
@@ -170,15 +193,21 @@ export const ResolveIssueModal: React.FC<ResolveIssueModalProps> = ({
             <textarea
               id="resolution-note"
               rows={3}
+              maxLength={RESOLUTION_NOTE_MAX}
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="Summarize the repair completed by the municipal team..."
               className="w-full p-3 rounded-lg border border-slate-300 text-sm text-[#0B1B3B] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
             />
+            <div className="mt-1 flex justify-end">
+              <span className="text-[11px] text-slate-400 font-mono tabular-nums">
+                {note.length}/{RESOLUTION_NOTE_MAX}
+              </span>
+            </div>
           </div>
 
           {error && (
-            <p className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+            <p role="alert" className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
               {error}
             </p>
           )}

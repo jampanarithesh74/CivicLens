@@ -35,7 +35,7 @@ export const IssueCard: React.FC<IssueCardProps> = ({
             shouldFetch={Boolean(issue.hasBeforePhoto && !issue.imageUrl)}
             className="w-full h-full transition-transform duration-300 hover:scale-[1.02]"
           />
-          {issue.captureSource === 'gallery' && (
+          {(issue.captureSource === 'gallery' || !issue.locationVerified) && (
             <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black/70 text-[11px] font-medium text-white">
               Location not verified
             </span>

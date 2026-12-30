@@ -27,9 +27,11 @@ export const ComplaintDraftModal: React.FC<ComplaintDraftModalProps> = ({
           })`
         : 'Gallery upload (location not verified)';
 
-    const photoNote = issue.imageUrl.startsWith('data:')
-      ? `Attached locally in CivicLens (please attach the downloaded/saved report image for ${issue.id} before sending).`
-      : `Photo reference: ${window.location.origin}${issue.imageUrl}`;
+    const photoNote = issue.imageUrl.startsWith('data:') || (issue.hasBeforePhoto && !issue.imageUrl)
+      ? `Stored in CivicLens under ${issue.id} (open the issue page to view and attach the image before sending).`
+      : issue.imageUrl
+        ? `Photo reference: ${issue.imageUrl.startsWith('http') ? issue.imageUrl : `${window.location.origin}${issue.imageUrl}`}`
+        : `No photo attached for ${issue.id}.`;
 
     const lines = [
       `To: The Grievance Officer, ${issue.department}`,

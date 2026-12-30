@@ -130,7 +130,7 @@ function normalizeAnalysis(raw: unknown): AnalysisResponse {
 function readServerEnv(...keys: string[]): string {
   for (const key of keys) {
     const val = process.env[key];
-    if (typeof val === 'string' && val.trim().length > 0) {
+    if (typeof val === 'string' && val.trim().length > 0 && !/^YOUR_[A-Z0-9_]+/i.test(val.trim())) {
       return val.trim();
     }
   }
@@ -198,7 +198,21 @@ async function startServer() {
     res.json(resolvePublicFirebaseConfig());
   });
 
-  app.post('/api/analyze-issue', async (req: Request, res: Response) => {
+  app.all('/api/analyze-issue', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+
+    if (req.method === 'OPTIONS') {
+      res.setHeader('Allow', 'POST, OPTIONS');
+      res.status(204).end();
+      return;
+    }
+
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST, OPTIONS');
+      res.status(405).json({ error: 'Method not allowed. Use POST.' });
+      return;
+    }
+
     try {
       const { imageDataUrl } = (req.body ?? {}) as { imageDataUrl?: unknown };
 
@@ -207,24 +221,25 @@ async function startServer() {
         return;
       }
 
-      const match = /^data:([^;]+);base64,(.+)$/.exec(imageDataUrl);
+      const match = /^data:([^;]+);base64,(.+)$/s.exec(imageDataUrl);
       if (!match) {
         res.status(400).json({ error: 'Invalid base64 image encoding.' });
         return;
       }
 
-      const [, mimeType, base64Data] = match;
+      const [, mimeType, rawBase64] = match;
       if (!ALLOWED_MIME_TYPES.has(mimeType)) {
         res.status(400).json({ error: 'Unsupported image format. Please upload JPG, PNG, or WebP.' });
         return;
       }
 
-      if (!base64Data || base64Data.length < 32) {
-        res.status(400).json({ error: 'Uploaded image payload appears empty.' });
+      const base64Data = rawBase64.replace(/\s+/g, '');
+      if (!base64Data || base64Data.length < 32 || !/^[A-Za-z0-9+/=]+$/.test(base64Data)) {
+        res.status(400).json({ error: 'Uploaded image payload appears empty or corrupted.' });
         return;
       }
 
-      if (base64Data.length > 6_000_000) {
+      if (base64Data.length > 4_000_000) {
         res.status(413).json({ error: 'Image is too large for analysis. Please upload a smaller photo.' });
         return;
       }
@@ -254,13 +269,30 @@ async function startServer() {
         },
       });
 
-      const outputText = interaction.output_text?.trim();
+      let outputText = interaction.output_text?.trim() || '';
+      if (!outputText && Array.isArray(interaction.steps)) {
+        for (const step of interaction.steps as Array<{
+          type?: string;
+          content?: Array<{ type?: string; text?: string }>;
+        }>) {
+          if (step?.type === 'model_output' && Array.isArray(step.content)) {
+            for (const part of step.content) {
+              if (part?.type === 'text' && typeof part.text === 'string') {
+                outputText += part.text;
+              }
+            }
+          }
+        }
+        outputText = outputText.trim();
+      }
+
       if (!outputText) {
         res.status(502).json({ error: 'Gemini returned an empty response. You can complete the form manually.' });
         return;
       }
 
-      const parsed = JSON.parse(outputText);
+      const fenced = outputText.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+      const parsed = JSON.parse(fenced ? fenced[1].trim() : outputText);
       const analysis = normalizeAnalysis(parsed);
       res.json(analysis);
     } catch (error) {

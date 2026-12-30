@@ -410,7 +410,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setAuthReady(true);
 
         const [conn, adminFlag, profile] = await Promise.all([
-          testFirestoreConnection(),
+          testFirestoreConnection(syncAttempt > 0),
           checkAdminDoc(currentUser.uid),
           currentUser.isAnonymous ? Promise.resolve(null) : fetchUserProfile(currentUser.uid),
         ]);
@@ -1483,13 +1483,26 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     if (rawIssues.length === 0) return;
 
-    const batch = writeBatch(firestoreDb);
+    const refsToDelete = [];
     for (const item of rawIssues) {
-      batch.delete(doc(firestoreDb, 'issues', item.id));
+      if (item.hasBeforePhoto) {
+        refsToDelete.push(doc(firestoreDb, 'issues', item.id, 'photos', 'before'));
+      }
+      if (item.hasAfterPhoto) {
+        refsToDelete.push(doc(firestoreDb, 'issues', item.id, 'photos', 'after'));
+      }
+      refsToDelete.push(doc(firestoreDb, 'issues', item.id));
     }
 
     try {
-      await batch.commit();
+      const MAX_OPS_PER_BATCH = 400;
+      for (let i = 0; i < refsToDelete.length; i += MAX_OPS_PER_BATCH) {
+        const batch = writeBatch(firestoreDb);
+        for (const ref of refsToDelete.slice(i, i + MAX_OPS_PER_BATCH)) {
+          batch.delete(ref);
+        }
+        await batch.commit();
+      }
       photoCacheRef.current.clear();
       setSyncError(null);
     } catch (error) {

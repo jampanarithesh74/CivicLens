@@ -130,7 +130,36 @@ function parseBody(body: unknown): Record<string, unknown> {
   return typeof body === 'object' ? (body as Record<string, unknown>) : {};
 }
 
+function extractOutputText(interaction: {
+  output_text?: string;
+  steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
+}): string {
+  const direct = interaction.output_text?.trim();
+  if (direct) return direct;
+
+  if (!Array.isArray(interaction.steps)) return '';
+  let combined = '';
+  for (const step of interaction.steps) {
+    if (step?.type === 'model_output' && Array.isArray(step.content)) {
+      for (const part of step.content) {
+        if (part?.type === 'text' && typeof part.text === 'string') {
+          combined += part.text;
+        }
+      }
+    }
+  }
+  return combined.trim();
+}
+
+function parseJsonResponse(text: string): unknown {
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  const candidate = fenced ? fenced[1].trim() : text.trim();
+  return JSON.parse(candidate);
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
+  res.setHeader('Cache-Control', 'no-store');
+
   if (req.method === 'OPTIONS') {
     res.setHeader('Allow', 'POST, OPTIONS');
     res.status(204).end();
@@ -152,29 +181,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
 
-    const match = /^data:([^;]+);base64,(.+)$/.exec(imageDataUrl);
+    const match = /^data:([^;]+);base64,(.+)$/s.exec(imageDataUrl);
     if (!match) {
       res.status(400).json({ error: 'Invalid base64 image encoding.' });
       return;
     }
 
-    const [, mimeType, base64Data] = match;
+    const [, mimeType, rawBase64] = match;
     if (!ALLOWED_MIME_TYPES.has(mimeType)) {
       res.status(400).json({ error: 'Unsupported image format. Please upload JPG, PNG, or WebP.' });
       return;
     }
 
-    if (!base64Data || base64Data.length < 32) {
-      res.status(400).json({ error: 'Uploaded image payload appears empty.' });
+    const base64Data = rawBase64.replace(/\s+/g, '');
+    if (!base64Data || base64Data.length < 32 || !/^[A-Za-z0-9+/=]+$/.test(base64Data)) {
+      res.status(400).json({ error: 'Uploaded image payload appears empty or corrupted.' });
       return;
     }
 
-    if (base64Data.length > 6_000_000) {
+    // Stay safely under Vercel Serverless Functions' 4.5 MB request payload cap.
+    if (base64Data.length > 4_000_000) {
       res.status(413).json({ error: 'Image is too large for analysis. Please upload a smaller photo.' });
       return;
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) {
       res.status(503).json({
         error: 'GEMINI_API_KEY is not configured on the server. Add it in your deployment environment variables, or continue filling the form manually.',
@@ -210,7 +241,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       },
     });
 
-    const outputText = interaction.output_text?.trim();
+    const outputText = extractOutputText(interaction);
     if (!outputText) {
       res.status(502).json({
         error: 'Gemini returned an empty response. You can complete the form manually.',
@@ -218,7 +249,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
 
-    const parsed = JSON.parse(outputText);
+    const parsed = parseJsonResponse(outputText);
     res.status(200).json(normalizeAnalysis(parsed));
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unexpected server error.';

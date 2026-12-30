@@ -53,12 +53,16 @@ export const RegisterPage: React.FC = () => {
 
     if (!form.fullName.trim() || form.fullName.trim().length < 2) {
       next.fullName = 'Please enter your full name.';
+    } else if (form.fullName.trim().length > 100) {
+      next.fullName = 'Full name must be 100 characters or fewer.';
     }
-    if (!emailPattern.test(form.email.trim())) {
+    if (!emailPattern.test(form.email.trim()) || form.email.trim().length > 254) {
       next.email = 'Enter a valid email address.';
     }
     if (digitsOnly.length < 7) {
       next.phone = 'Enter a valid phone number (at least 7 digits).';
+    } else if (form.phone.trim().length > 30) {
+      next.phone = 'Phone number must be 30 characters or fewer.';
     }
     if (form.password.length < 8) {
       next.password = 'Password must be at least 8 characters.';
@@ -219,6 +223,7 @@ export const RegisterPage: React.FC = () => {
                     id="reg-name"
                     type="text"
                     autoComplete="name"
+                    maxLength={100}
                     value={form.fullName}
                     onChange={(e) => updateField('fullName', e.target.value)}
                     placeholder="Enter your full name"
@@ -239,6 +244,7 @@ export const RegisterPage: React.FC = () => {
                       id="reg-email"
                       type="email"
                       autoComplete="email"
+                      maxLength={254}
                       value={form.email}
                       onChange={(e) => updateField('email', e.target.value)}
                       placeholder="you@example.com"
@@ -257,6 +263,7 @@ export const RegisterPage: React.FC = () => {
                       id="reg-phone"
                       type="tel"
                       autoComplete="tel"
+                      maxLength={30}
                       value={form.phone}
                       onChange={(e) => updateField('phone', e.target.value)}
                       placeholder="+91 98765 43210"

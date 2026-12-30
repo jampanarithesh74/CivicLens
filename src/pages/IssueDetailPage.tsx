@@ -55,6 +55,7 @@ export const IssueDetailPage: React.FC = () => {
   const [showComplaintModal, setShowComplaintModal] = useState(false);
   const [showReopenForm, setShowReopenForm] = useState(false);
   const [reopenReason, setReopenReason] = useState('');
+  const [reopenSubmitting, setReopenSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string>('');
 
   const navItems = isAdmin ? ADMIN_NAV_ITEMS : CITIZEN_NAV_ITEMS;
@@ -130,21 +131,26 @@ export const IssueDetailPage: React.FC = () => {
     if (result.ok) {
       setShowResolveModal(false);
       setFeedback('Issue marked Resolved with after photo.');
-    } else if (result.error) {
-      setFeedback(result.error);
     }
+    return result;
   };
 
   const handleReopenSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (reopenSubmitting) return;
     setFeedback('');
-    const result = await reopenIssue(issue.id, reopenReason);
-    if (result.ok) {
-      setReopenReason('');
-      setShowReopenForm(false);
-      setFeedback('Issue reopened and returned to Pending review.');
-    } else if (result.error) {
-      setFeedback(result.error);
+    setReopenSubmitting(true);
+    try {
+      const result = await reopenIssue(issue.id, reopenReason);
+      if (result.ok) {
+        setReopenReason('');
+        setShowReopenForm(false);
+        setFeedback('Issue reopened and returned to Pending review.');
+      } else if (result.error) {
+        setFeedback(result.error);
+      }
+    } finally {
+      setReopenSubmitting(false);
     }
   };
 
@@ -294,19 +300,21 @@ export const IssueDetailPage: React.FC = () => {
               <textarea
                 id="reopen-reason"
                 rows={2}
+                maxLength={500}
                 value={reopenReason}
                 onChange={(e) => setReopenReason(e.target.value)}
                 placeholder="Explain what still requires repair..."
                 className="w-full p-3 rounded-lg border border-slate-300 text-sm text-[#0B1B3B] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
               />
               <div className="flex items-center gap-2">
-                <Button type="submit" variant="navy" size="sm">
-                  Confirm Reopen
+                <Button type="submit" variant="navy" size="sm" disabled={reopenSubmitting}>
+                  {reopenSubmitting ? 'Reopening...' : 'Confirm Reopen'}
                 </Button>
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
+                  disabled={reopenSubmitting}
                   onClick={() => setShowReopenForm(false)}
                 >
                   Cancel
