@@ -27,7 +27,7 @@ import { ComplaintDraftModal } from '../components/issues/ComplaintDraftModal';
 import { Card } from '../components/ui/Card';
 import { Button, ButtonLink } from '../components/ui/Button';
 import { SeverityIndicator, StatusBadge } from '../components/ui/Badges';
-import { EmptyState } from '../components/ui/StateViews';
+import { EmptyState, LoadingSkeleton } from '../components/ui/StateViews';
 
 const STATUS_TABS = ['All', ...Object.values(IssueStatus)] as const;
 
@@ -55,6 +55,7 @@ export const AdminDashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const {
     issues,
+    isLoading,
     updateIssueStatus,
     clearAllIssues,
     departmentMapping,
@@ -124,7 +125,7 @@ export const AdminDashboardPage: React.FC = () => {
     });
   }, [issues, statusTab, departmentFilter]);
 
-  const handleStatusChange = (issue: Issue, nextStatus: IssueStatus) => {
+  const handleStatusChange = async (issue: Issue, nextStatus: IssueStatus) => {
     setAdminFeedback('');
     if (nextStatus === issue.status) return;
 
@@ -133,21 +134,26 @@ export const AdminDashboardPage: React.FC = () => {
       return;
     }
 
-    const result = updateIssueStatus(issue.id, nextStatus);
+    const result = await updateIssueStatus(issue.id, nextStatus);
     if (result.ok) {
       setAdminFeedback(`${issue.id} updated to ${nextStatus}.`);
+    } else if (result.error) {
+      setAdminFeedback(result.error);
     }
   };
 
-  const handleConfirmResolution = (afterImageUrl: string, note: string) => {
+  const handleConfirmResolution = async (afterImageUrl: string, note: string) => {
     if (!resolvingIssue) return;
-    const result = updateIssueStatus(resolvingIssue.id, IssueStatus.RESOLVED, {
+    const targetId = resolvingIssue.id;
+    const result = await updateIssueStatus(targetId, IssueStatus.RESOLVED, {
       afterImageUrl,
       note,
     });
     if (result.ok) {
-      setAdminFeedback(`${resolvingIssue.id} marked Resolved with after photo.`);
+      setAdminFeedback(`${targetId} marked Resolved with after photo.`);
       setResolvingIssue(null);
+    } else if (result.error) {
+      setAdminFeedback(result.error);
     }
   };
 
@@ -177,8 +183,8 @@ export const AdminDashboardPage: React.FC = () => {
               variant="ghost"
               size="sm"
               onClick={() => {
-                clearAllIssues();
-                setAdminFeedback('All stored issues have been cleared.');
+                setAdminFeedback('');
+                void clearAllIssues();
               }}
               className="flex-1 sm:flex-none"
             >
@@ -271,7 +277,7 @@ export const AdminDashboardPage: React.FC = () => {
         <MetricCard
           label="Total Complaints"
           value={metrics.total}
-          helper={metrics.total === 0 ? 'No complaints logged yet' : 'Live local store count'}
+          helper={metrics.total === 0 ? 'No complaints logged yet' : 'Live Cloud Firestore count'}
           accent="navy"
         />
         <MetricCard
@@ -379,6 +385,7 @@ export const AdminDashboardPage: React.FC = () => {
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Filter by status or department. Choosing Resolved requires uploading an after photo.
+                  Demo mode allows status updates from anonymous sessions; deletions require an admin UID in <span className="font-mono">/admins/&#123;uid&#125;</span>.
                 </p>
               </div>
 
@@ -428,7 +435,11 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
           </div>
 
-          {issues.length === 0 ? (
+          {isLoading && issues.length === 0 ? (
+            <div className="p-4 sm:p-6">
+              <LoadingSkeleton rows={4} />
+            </div>
+          ) : issues.length === 0 ? (
             <div className="p-4 sm:p-6">
               <EmptyState
                 title="No complaints logged yet"

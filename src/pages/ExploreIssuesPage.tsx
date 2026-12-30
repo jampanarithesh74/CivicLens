@@ -9,13 +9,13 @@ import { DashboardLayout } from '../components/layout/DashboardLayout';
 import { Button, ButtonLink } from '../components/ui/Button';
 import { IssueCard } from '../components/issues/IssueCard';
 import { IssueMap } from '../components/issues/IssueMap';
-import { EmptyState } from '../components/ui/StateViews';
+import { EmptyState, LoadingSkeleton } from '../components/ui/StateViews';
 
 const ALL = 'All';
 
 export const ExploreIssuesPage: React.FC = () => {
   const navigate = useNavigate();
-  const { issues, toggleUpvote, userName } = useIssues();
+  const { issues, isLoading, toggleUpvote, userName } = useIssues();
   const { center: mapCenter, status: locationStatus, retry: retryLocation } = useUserLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCategory = searchParams.get('category') || ALL;
@@ -213,7 +213,9 @@ export const ExploreIssuesPage: React.FC = () => {
       </section>
 
       {/* Results grid or contextual empty state */}
-      {issues.length === 0 ? (
+      {isLoading && issues.length === 0 ? (
+        <LoadingSkeleton rows={6} />
+      ) : issues.length === 0 ? (
         <EmptyState
           title="No issues reported yet"
           description="Submit your first civic issue report to see it on the map and in the community feed."

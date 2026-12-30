@@ -1,0 +1,461 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Reusable primitives
+    // ------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidIssueId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPhotoKind(kind) {
+      return kind == 'before' || kind == 'after';
+    }
+
+    // Real admin check: console-managed /admins/{uid} doc or verified admin email.
+    // Never trusts client role toggles or unverified email strings.
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (
+          request.auth.token.email_verified == true &&
+          request.auth.token.email == 'jampanarithesh74@gmail.com'
+        )
+      );
+    }
+
+    function isValidCategory(val) {
+      return val in [
+        'Pothole',
+        'Garbage Overflow',
+        'Damaged Streetlight',
+        'Drainage Issue',
+        'Water Leakage'
+      ];
+    }
+
+    function isValidStatus(val) {
+      return val in ['Pending', 'In Progress', 'Resolved'];
+    }
+
+    function isValidSeverity(val) {
+      return val in ['Low', 'Medium', 'High', 'Critical'];
+    }
+
+    function isValidCaptureSource(val) {
+      return val in ['camera', 'gallery'];
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isValidOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) || (
+        (data[field] is int || data[field] is float) &&
+        data[field] >= minVal &&
+        data[field] <= maxVal
+      );
+    }
+
+    function isValidIssueSchema(data) {
+      return data.keys().hasAll([
+        'id',
+        'title',
+        'description',
+        'category',
+        'department',
+        'status',
+        'severity',
+        'captureSource',
+        'capturedAt',
+        'locationVerified',
+        'location',
+        'district',
+        'lat',
+        'lng',
+        'coordinates',
+        'reportedBy',
+        'reportedByUid',
+        'reportedDate',
+        'updatedDate',
+        'createdAt',
+        'updatedAt',
+        'upvotes',
+        'hasBeforePhoto',
+        'hasAfterPhoto',
+        'reopenedCount',
+        'timeline'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'title',
+        'description',
+        'category',
+        'department',
+        'status',
+        'severity',
+        'severityReason',
+        'aiAnalyzed',
+        'captureSource',
+        'capturedAt',
+        'gpsAccuracyMeters',
+        'locationVerified',
+        'location',
+        'district',
+        'lat',
+        'lng',
+        'coordinates',
+        'reportedBy',
+        'reportedByUid',
+        'reportedDate',
+        'updatedDate',
+        'createdAt',
+        'updatedAt',
+        'upvotes',
+        'hasBeforePhoto',
+        'hasAfterPhoto',
+        'beforePhotoUrl',
+        'resolutionNote',
+        'reopenedCount',
+        'timeline'
+      ]) &&
+      isValidIssueId(data.id) &&
+      data.title is string && data.title.size() >= 5 && data.title.size() <= 120 &&
+      data.description is string && data.description.size() >= 15 && data.description.size() <= 1500 &&
+      isValidCategory(data.category) &&
+      data.department is string && data.department.size() >= 1 && data.department.size() <= 120 &&
+      isValidStatus(data.status) &&
+      isValidSeverity(data.severity) &&
+      isValidOptionalString(data, 'severityReason', 300) &&
+      isValidOptionalBool(data, 'aiAnalyzed') &&
+      isValidCaptureSource(data.captureSource) &&
+      data.capturedAt is string && data.capturedAt.size() >= 1 && data.capturedAt.size() <= 80 &&
+      isValidOptionalNumber(data, 'gpsAccuracyMeters', 0, 100000) &&
+      data.locationVerified is bool &&
+      data.location is string && data.location.size() >= 1 && data.location.size() <= 250 &&
+      data.district is string && data.district.size() >= 1 && data.district.size() <= 120 &&
+      (data.lat is int || data.lat is float) && data.lat >= -90 && data.lat <= 90 &&
+      (data.lng is int || data.lng is float) && data.lng >= -180 && data.lng <= 180 &&
+      data.coordinates is string && data.coordinates.size() >= 1 && data.coordinates.size() <= 60 &&
+      data.reportedBy is string && data.reportedBy.size() >= 1 && data.reportedBy.size() <= 80 &&
+      isValidId(data.reportedByUid) &&
+      data.reportedDate is string && data.reportedDate.size() >= 1 && data.reportedDate.size() <= 40 &&
+      data.updatedDate is string && data.updatedDate.size() >= 1 && data.updatedDate.size() <= 40 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp &&
+      data.upvotes is int && data.upvotes >= 0 && data.upvotes <= 1000000 &&
+      data.hasBeforePhoto is bool &&
+      data.hasAfterPhoto is bool &&
+      isValidOptionalString(data, 'beforePhotoUrl', 500) &&
+      (!('beforePhotoUrl' in data) || !data.beforePhotoUrl.matches('^data:.*')) &&
+      isValidOptionalString(data, 'resolutionNote', 600) &&
+      data.reopenedCount is int && data.reopenedCount >= 0 && data.reopenedCount <= 1000 &&
+      data.timeline is list && data.timeline.size() >= 1 && data.timeline.size() <= 50 &&
+      data.timeline[0] is map;
+    }
+
+    function immutableIssueFieldsUnchanged() {
+      return incoming().id == existing().id &&
+        incoming().reportedByUid == existing().reportedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().category == existing().category &&
+        incoming().lat == existing().lat &&
+        incoming().lng == existing().lng &&
+        incoming().coordinates == existing().coordinates &&
+        incoming().title == existing().title &&
+        incoming().description == existing().description &&
+        incoming().location == existing().location &&
+        incoming().district == existing().district &&
+        incoming().reportedBy == existing().reportedBy &&
+        incoming().reportedDate == existing().reportedDate &&
+        incoming().hasBeforePhoto == existing().hasBeforePhoto;
+    }
+
+    // Action: atomic +1 upvote (requires matching upvote doc created in same batch)
+    function isUpvoteAddAction(issueId) {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['upvotes', 'updatedAt']) &&
+        incoming().upvotes == existing().upvotes + 1 &&
+        incoming().updatedAt == request.time &&
+        !exists(/databases/$(database)/documents/issues/$(issueId)/upvotes/$(request.auth.uid)) &&
+        existsAfter(/databases/$(database)/documents/issues/$(issueId)/upvotes/$(request.auth.uid));
+    }
+
+    // Action: atomic -1 upvote removal (requires matching upvote doc deleted in same batch)
+    function isUpvoteRemoveAction(issueId) {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['upvotes', 'updatedAt']) &&
+        incoming().upvotes == existing().upvotes - 1 &&
+        existing().upvotes > 0 &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/issues/$(issueId)/upvotes/$(request.auth.uid)) &&
+        !existsAfter(/databases/$(database)/documents/issues/$(issueId)/upvotes/$(request.auth.uid));
+    }
+
+    // Action: citizen reopening a resolved issue back to Pending
+    function isReopenAction() {
+      return existing().status == 'Resolved' &&
+        incoming().status == 'Pending' &&
+        incoming().reopenedCount == existing().reopenedCount + 1 &&
+        incoming().timeline.size() == existing().timeline.size() + 1 &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'updatedDate',
+          'updatedAt',
+          'reopenedCount',
+          'timeline'
+        ]);
+    }
+
+    // Action: status transition (DEMO ADMIN ROLE LIMITATION).
+    // Because the current login screen uses a client-side role toggle with Anonymous Auth,
+    // authenticated demo users can transition status here. Marking an issue Resolved still
+    // strictly requires an after photo document created/present in /photos/after.
+    // BEFORE PRODUCTION: gate this branch behind `isAdmin()` only.
+    function isDemoStatusTransition(issueId) {
+      return incoming().updatedAt == request.time &&
+        incoming().timeline.size() == existing().timeline.size() + 1 &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'updatedDate',
+          'updatedAt',
+          'hasAfterPhoto',
+          'resolutionNote',
+          'timeline'
+        ]) &&
+        (
+          incoming().status != 'Resolved' ||
+          (
+            incoming().hasAfterPhoto == true &&
+            existsAfter(/databases/$(database)/documents/issues/$(issueId)/photos/after)
+          )
+        );
+    }
+
+    function isValidPhotoSchema(data, issueId, photoKind) {
+      return data.keys().hasAll([
+        'issueId',
+        'kind',
+        'dataUrl',
+        'mimeType',
+        'byteSize',
+        'uploadedByUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'issueId',
+        'kind',
+        'dataUrl',
+        'mimeType',
+        'byteSize',
+        'uploadedByUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.issueId == issueId &&
+      data.kind == photoKind &&
+      isValidPhotoKind(data.kind) &&
+      data.dataUrl is string &&
+      data.dataUrl.size() >= 20 &&
+      data.dataUrl.size() <= 750000 &&
+      data.dataUrl.matches('^data:image/(jpeg|webp|png);base64,.*') &&
+      data.mimeType in ['image/jpeg', 'image/webp', 'image/png'] &&
+      data.byteSize is int && data.byteSize > 0 && data.byteSize <= 750000 &&
+      data.uploadedByUid == request.auth.uid &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidUpvoteSchema(data, issueId, uid) {
+      return data.keys().hasAll(['issueId', 'userId', 'createdAt']) &&
+        data.keys().hasOnly(['issueId', 'userId', 'createdAt']) &&
+        data.issueId == issueId &&
+        data.userId == uid &&
+        data.createdAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // Startup connectivity check document
+    // ------------------------------------------------------------------
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Admin allowlist (console / Admin SDK managed only)
+    // ------------------------------------------------------------------
+    match /admins/{adminId} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Civic Issues metadata (no base64 photos stored here)
+    // ------------------------------------------------------------------
+    match /issues/{issueId} {
+      allow get: if isSignedIn() && isValidIssueId(issueId);
+
+      // List enforces valid public civic statuses so queries must scope explicitly.
+      allow list: if isSignedIn() &&
+        resource.data.status in ['Pending', 'In Progress', 'Resolved'];
+
+      allow create: if isSignedIn() &&
+        isValidIssueId(issueId) &&
+        isValidIssueSchema(incoming()) &&
+        incoming().id == issueId &&
+        incoming().reportedByUid == request.auth.uid &&
+        incoming().status == 'Pending' &&
+        incoming().reopenedCount == 0 &&
+        incoming().upvotes == 1 &&
+        incoming().hasAfterPhoto == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/issues/$(issueId)/upvotes/$(request.auth.uid));
+
+      allow update: if isSignedIn() &&
+        isValidIssueId(issueId) &&
+        isValidIssueSchema(incoming()) &&
+        (
+          isAdmin() ||
+          (
+            immutableIssueFieldsUnchanged() &&
+            (
+              isUpvoteAddAction(issueId) ||
+              isUpvoteRemoveAction(issueId) ||
+              isReopenAction() ||
+              isDemoStatusTransition(issueId)
+            )
+          )
+        );
+
+      allow delete: if isValidIssueId(issueId) && isAdmin();
+
+      // Separate photo documents (each strictly <= 750 KB, well under 1 MB limit)
+      match /photos/{photoKind} {
+        allow get: if isSignedIn() && isValidIssueId(issueId) && isValidPhotoKind(photoKind);
+        allow list: if isSignedIn() &&
+          resource.data.issueId == issueId &&
+          resource.data.kind in ['before', 'after'];
+
+        allow create: if isSignedIn() &&
+          isValidIssueId(issueId) &&
+          isValidPhotoKind(photoKind) &&
+          isValidPhotoSchema(incoming(), issueId, photoKind) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            (photoKind == 'before' && existsAfter(/databases/$(database)/documents/issues/$(issueId))) ||
+            (photoKind == 'after' && exists(/databases/$(database)/documents/issues/$(issueId)) && existsAfter(/databases/$(database)/documents/issues/$(issueId)))
+          );
+
+        allow update: if isSignedIn() &&
+          isValidIssueId(issueId) &&
+          isValidPhotoKind(photoKind) &&
+          photoKind == 'after' &&
+          isValidPhotoSchema(incoming(), issueId, photoKind) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'dataUrl',
+            'mimeType',
+            'byteSize',
+            'uploadedByUid',
+            'updatedAt'
+          ]) &&
+          exists(/databases/$(database)/documents/issues/$(issueId));
+
+        allow delete: if isValidIssueId(issueId) && isValidPhotoKind(photoKind) && isAdmin();
+      }
+
+      // Per-user upvote uniqueness markers synced atomically with issue.upvotes
+      match /upvotes/{uid} {
+        allow get: if isSignedIn() &&
+          isValidIssueId(issueId) &&
+          isValidId(uid) &&
+          request.auth.uid == uid;
+
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+        allow create: if isSignedIn() &&
+          isValidIssueId(issueId) &&
+          isValidId(uid) &&
+          request.auth.uid == uid &&
+          isValidUpvoteSchema(incoming(), issueId, uid) &&
+          incoming().createdAt == request.time &&
+          existsAfter(/databases/$(database)/documents/issues/$(issueId)) &&
+          (
+            (!exists(/databases/$(database)/documents/issues/$(issueId)) &&
+              getAfter(/databases/$(database)/documents/issues/$(issueId)).data.upvotes == 1) ||
+            (exists(/databases/$(database)/documents/issues/$(issueId)) &&
+              getAfter(/databases/$(database)/documents/issues/$(issueId)).data.upvotes ==
+              get(/databases/$(database)/documents/issues/$(issueId)).data.upvotes + 1)
+          );
+
+        allow delete: if isSignedIn() &&
+          isValidIssueId(issueId) &&
+          isValidId(uid) &&
+          request.auth.uid == uid &&
+          (
+            isAdmin() ||
+            (
+              existsAfter(/databases/$(database)/documents/issues/$(issueId)) &&
+              getAfter(/databases/$(database)/documents/issues/$(issueId)).data.upvotes ==
+              get(/databases/$(database)/documents/issues/$(issueId)).data.upvotes - 1
+            )
+          );
+
+        allow update: if false;
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // User-scoped upvote index (single real-time listener per signed-in user)
+    // ------------------------------------------------------------------
+    match /users/{uid}/upvotes/{issueId} {
+      allow get: if isSignedIn() && isValidId(uid) && isValidIssueId(issueId) && request.auth.uid == uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+        isValidId(uid) &&
+        isValidIssueId(issueId) &&
+        request.auth.uid == uid &&
+        isValidUpvoteSchema(incoming(), issueId, uid) &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/issues/$(issueId)/upvotes/$(uid));
+
+      allow delete: if isSignedIn() &&
+        isValidId(uid) &&
+        isValidIssueId(issueId) &&
+        request.auth.uid == uid &&
+        !existsAfter(/databases/$(database)/documents/issues/$(issueId)/upvotes/$(uid));
+
+      allow update: if false;
+    }
+  }
+}

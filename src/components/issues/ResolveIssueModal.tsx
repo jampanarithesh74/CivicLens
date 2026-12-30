@@ -8,7 +8,7 @@ import { IssueImage } from '../ui/IssueImage';
 interface ResolveIssueModalProps {
   issue: Issue;
   onClose: () => void;
-  onConfirm: (afterImageUrl: string, note: string) => void;
+  onConfirm: (afterImageUrl: string, note: string) => void | Promise<void>;
 }
 
 export const ResolveIssueModal: React.FC<ResolveIssueModalProps> = ({
@@ -22,6 +22,7 @@ export const ResolveIssueModal: React.FC<ResolveIssueModalProps> = ({
   const [note, setNote] = useState<string>(issue.resolutionNote || '');
   const [error, setError] = useState<string>('');
   const [processing, setProcessing] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -44,13 +45,19 @@ export const ResolveIssueModal: React.FC<ResolveIssueModalProps> = ({
     }
   };
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (submitting) return;
     if (!afterImageUrl) {
       setError('An "after" photo is required to mark this issue as Resolved.');
       return;
     }
-    onConfirm(afterImageUrl, note);
+    setSubmitting(true);
+    try {
+      await onConfirm(afterImageUrl, note);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -90,6 +97,9 @@ export const ResolveIssueModal: React.FC<ResolveIssueModalProps> = ({
                 <IssueImage
                   src={issue.imageUrl}
                   alt={`Original report photo for ${issue.title}`}
+                  issueId={issue.id}
+                  photoKind="before"
+                  shouldFetch={Boolean(issue.hasBeforePhoto && !issue.imageUrl)}
                   className="w-full h-full"
                 />
               </div>
@@ -175,11 +185,11 @@ export const ResolveIssueModal: React.FC<ResolveIssueModalProps> = ({
         </div>
 
         <div className="px-4 sm:px-6 py-3.5 border-t border-slate-200 bg-white flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2.5 shrink-0">
-          <Button type="button" variant="ghost" size="md" onClick={onClose} className="w-full sm:w-auto">
+          <Button type="button" variant="ghost" size="md" onClick={onClose} disabled={submitting} className="w-full sm:w-auto">
             Cancel
           </Button>
-          <Button type="submit" variant="primary" size="md" disabled={processing} className="w-full sm:w-auto">
-            Confirm Resolution
+          <Button type="submit" variant="primary" size="md" disabled={processing || submitting} className="w-full sm:w-auto">
+            {submitting ? 'Saving Resolution...' : 'Confirm Resolution'}
           </Button>
         </div>
       </form>

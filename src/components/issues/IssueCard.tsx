@@ -30,6 +30,9 @@ export const IssueCard: React.FC<IssueCardProps> = ({
           <IssueImage
             src={issue.imageUrl}
             alt={issue.title}
+            issueId={issue.id}
+            photoKind="before"
+            shouldFetch={Boolean(issue.hasBeforePhoto && !issue.imageUrl)}
             className="w-full h-full transition-transform duration-300 hover:scale-[1.02]"
           />
           {issue.captureSource === 'gallery' && (

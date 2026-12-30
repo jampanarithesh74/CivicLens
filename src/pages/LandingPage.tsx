@@ -12,6 +12,7 @@ import { PublicFooter } from '../components/layout/PublicFooter';
 import { MobileBottomNav } from '../components/layout/MobileBottomNav';
 import { ButtonLink } from '../components/ui/Button';
 import { IssueImage } from '../components/ui/IssueImage';
+import { SyncStatusBanner } from '../components/ui/SyncStatusBanner';
 
 const WORKFLOW_STEPS = [
   {
@@ -73,6 +74,9 @@ export const LandingPage: React.FC = () => {
       <PublicHeader />
 
       <main className="flex-1">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <SyncStatusBanner className="my-4" />
+        </div>
         {/* Hero section */}
         <section className="bg-white border-b border-slate-200/80">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-20">

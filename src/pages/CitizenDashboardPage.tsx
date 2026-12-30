@@ -10,11 +10,11 @@ import { Button, ButtonLink } from '../components/ui/Button';
 import { MetricCard } from '../components/issues/MetricCard';
 import { IssueCard } from '../components/issues/IssueCard';
 import { IssueMap } from '../components/issues/IssueMap';
-import { EmptyState } from '../components/ui/StateViews';
+import { EmptyState, LoadingSkeleton } from '../components/ui/StateViews';
 
 export const CitizenDashboardPage: React.FC = () => {
   const navigate = useNavigate();
-  const { issues, toggleUpvote, userName } = useIssues();
+  const { issues, isLoading, toggleUpvote, userName } = useIssues();
   const { center: mapCenter, status: locationStatus, retry: retryLocation } = useUserLocation();
 
   const myIssues = useMemo(
@@ -129,7 +129,9 @@ export const CitizenDashboardPage: React.FC = () => {
           )}
         </div>
 
-        {myIssues.length > 0 ? (
+        {isLoading && issues.length === 0 ? (
+          <LoadingSkeleton rows={4} />
+        ) : myIssues.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {myIssues.map((issue) => (
               <IssueCard

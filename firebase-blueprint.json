@@ -1,0 +1,297 @@
+{
+  "entities": {
+    "Issue": {
+      "title": "Civic Issue",
+      "description": "Public civic infrastructure issue metadata stored without embedded base64 photos.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "minLength": 15,
+          "maxLength": 1500
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Pothole",
+            "Garbage Overflow",
+            "Damaged Streetlight",
+            "Drainage Issue",
+            "Water Leakage"
+          ]
+        },
+        "department": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "In Progress", "Resolved"]
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["Low", "Medium", "High", "Critical"]
+        },
+        "severityReason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "aiAnalyzed": {
+          "type": "boolean"
+        },
+        "captureSource": {
+          "type": "string",
+          "enum": ["camera", "gallery"]
+        },
+        "capturedAt": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "gpsAccuracyMeters": {
+          "type": "number"
+        },
+        "locationVerified": {
+          "type": "boolean"
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 250
+        },
+        "district": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "coordinates": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "reportedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "reportedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reportedDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "upvotes": {
+          "type": "integer"
+        },
+        "hasBeforePhoto": {
+          "type": "boolean"
+        },
+        "hasAfterPhoto": {
+          "type": "boolean"
+        },
+        "beforePhotoUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "resolutionNote": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "reopenedCount": {
+          "type": "integer"
+        },
+        "timeline": {
+          "type": "array",
+          "description": "Bounded status history (1 to 50 entries)."
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "description",
+        "category",
+        "department",
+        "status",
+        "severity",
+        "captureSource",
+        "capturedAt",
+        "locationVerified",
+        "location",
+        "district",
+        "lat",
+        "lng",
+        "coordinates",
+        "reportedBy",
+        "reportedByUid",
+        "reportedDate",
+        "updatedDate",
+        "createdAt",
+        "updatedAt",
+        "upvotes",
+        "hasBeforePhoto",
+        "hasAfterPhoto",
+        "reopenedCount",
+        "timeline"
+      ]
+    },
+    "IssuePhoto": {
+      "title": "Issue Photo Document",
+      "description": "Compressed before or after photo stored separately from issue metadata and strictly under 1 MB.",
+      "type": "object",
+      "properties": {
+        "issueId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["before", "after"]
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 750000
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/jpeg", "image/webp", "image/png"]
+        },
+        "byteSize": {
+          "type": "integer"
+        },
+        "uploadedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "issueId",
+        "kind",
+        "dataUrl",
+        "mimeType",
+        "byteSize",
+        "uploadedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "IssueUpvote": {
+      "title": "Issue Upvote",
+      "description": "Per-user upvote marker guaranteeing one upvote per authenticated user per issue.",
+      "type": "object",
+      "properties": {
+        "issueId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["issueId", "userId", "createdAt"]
+    },
+    "UserUpvoteRef": {
+      "title": "User Upvote Index Entry",
+      "description": "User-scoped mirror of upvoted issue IDs for efficient single-listener lookup without composite indexes.",
+      "type": "object",
+      "properties": {
+        "issueId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["issueId", "userId", "createdAt"]
+    },
+    "AdminRecord": {
+      "title": "Admin Allowlist Record",
+      "description": "Server/console-managed marker document granting administrator privileges to a UID.",
+      "type": "object",
+      "properties": {
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["grantedAt"]
+    }
+  },
+  "firestore": {
+    "/issues/{issueId}": {
+      "schema": { "$ref": "#/entities/Issue" },
+      "description": "Compact civic issue metadata documents queried in real time."
+    },
+    "/issues/{issueId}/photos/{photoKind}": {
+      "schema": { "$ref": "#/entities/IssuePhoto" },
+      "description": "Compressed before and after photos stored in separate documents under 750 KB."
+    },
+    "/issues/{issueId}/upvotes/{uid}": {
+      "schema": { "$ref": "#/entities/IssueUpvote" },
+      "description": "One document per user per issue enforcing single-upvote uniqueness."
+    },
+    "/users/{uid}/upvotes/{issueId}": {
+      "schema": { "$ref": "#/entities/UserUpvoteRef" },
+      "description": "Private user-scoped upvote index mirroring /issues/{issueId}/upvotes/{uid}."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Locked allowlist collection managed only via Firebase Console or Admin SDK."
+    }
+  }
+}

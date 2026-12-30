@@ -82,7 +82,6 @@ export const ReportIssuePage: React.FC = () => {
     addIssue,
     toggleUpvote,
     findNearbyDuplicate,
-    storageError,
     userName,
     departmentMapping,
     municipalCorporation,
@@ -125,6 +124,7 @@ export const ReportIssuePage: React.FC = () => {
   const [locating, setLocating] = useState(false);
 
   const [errors, setErrors] = useState<FormErrors>({});
+  const [submitError, setSubmitError] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submittingRef = useRef(false);
 
@@ -383,18 +383,19 @@ export const ReportIssuePage: React.FC = () => {
     return Object.keys(next).length === 0;
   };
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (submittingRef.current || isSubmitting) return;
     if (!validate() || !category) return;
 
     submittingRef.current = true;
     setIsSubmitting(true);
+    setSubmitError('');
 
     try {
       const department = resolveDepartment(category, municipalCorporation, departmentMapping);
 
-      const created = addIssue({
+      const created = await addIssue({
         title,
         description,
         category,
@@ -414,7 +415,12 @@ export const ReportIssuePage: React.FC = () => {
       });
 
       navigate(`/issues/${created.id}`);
-    } catch {
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not submit your report right now. Please check your connection and try again.',
+      );
       submittingRef.current = false;
       setIsSubmitting(false);
     }
@@ -452,9 +458,9 @@ export const ReportIssuePage: React.FC = () => {
           message="Capture a photo in-app to stamp date, time, GPS coordinates, and accuracy onto the report and auto-fill the map pin. Gallery uploads are labeled location not verified."
         />
 
-        {storageError && (
-          <div className="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-            {storageError}
+        {submitError && (
+          <div role="alert" className="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            {submitError}
           </div>
         )}
 
@@ -966,6 +972,11 @@ export const ReportIssuePage: React.FC = () => {
                 <IssueImage
                   src={duplicateMatch.issue.imageUrl}
                   alt={duplicateMatch.issue.title}
+                  issueId={duplicateMatch.issue.id}
+                  photoKind="before"
+                  shouldFetch={Boolean(
+                    duplicateMatch.issue.hasBeforePhoto && !duplicateMatch.issue.imageUrl,
+                  )}
                   className="w-full h-full"
                 />
               </div>

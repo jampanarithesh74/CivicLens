@@ -49,12 +49,16 @@ export interface Issue {
   lng: number;
   coordinates: string;
   reportedBy: string;
+  reportedByUid?: string;
   reportedDate: string;
   updatedDate: string;
+  createdAtMs?: number;
   upvotes: number;
   upvotedByMe?: boolean;
   imageUrl: string;
   afterImageUrl?: string;
+  hasBeforePhoto?: boolean;
+  hasAfterPhoto?: boolean;
   severityReason?: string;
   aiAnalyzed?: boolean;
   captureSource?: CaptureSource;

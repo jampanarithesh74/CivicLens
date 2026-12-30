@@ -46,8 +46,73 @@ export function formatReadableTimestamp(date: Date = new Date()): string {
   });
 }
 
+export const MAX_FIRESTORE_PHOTO_BYTES = 600_000;
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Failed to load image for compression.'));
+    img.src = src;
+  });
+}
+
+function renderCompressed(
+  img: HTMLImageElement,
+  maxWidth: number,
+  quality: number,
+): string {
+  const scale = Math.min(1, maxWidth / Math.max(1, img.width));
+  const width = Math.max(1, Math.round(img.width * scale));
+  const height = Math.max(1, Math.round(img.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Canvas 2D context is unavailable.');
+  }
+  ctx.drawImage(img, 0, 0, width, height);
+  return canvas.toDataURL('image/jpeg', quality);
+}
+
 /**
- * Compresses an uploaded image file to a reasonably sized JPEG data URL so it fits safely in localStorage.
+ * Compresses any image data URL iteratively so it stays well under Firestore's 1 MB document limit
+ * (targeting <= 600 KB base64 payload).
+ */
+export async function compressDataUrlForFirestore(
+  dataUrl: string,
+  targetMaxBytes = MAX_FIRESTORE_PHOTO_BYTES,
+): Promise<string> {
+  if (!dataUrl.startsWith('data:image/')) {
+    return dataUrl;
+  }
+  if (dataUrl.length <= targetMaxBytes && dataUrl.startsWith('data:image/jpeg;base64,')) {
+    return dataUrl;
+  }
+
+  const img = await loadImage(dataUrl);
+  const attempts: Array<[number, number]> = [
+    [960, 0.72],
+    [840, 0.65],
+    [720, 0.58],
+    [600, 0.52],
+    [480, 0.45],
+    [380, 0.4],
+  ];
+
+  let result = dataUrl;
+  for (const [maxWidth, quality] of attempts) {
+    result = renderCompressed(img, maxWidth, quality);
+    if (result.length <= targetMaxBytes) {
+      return result;
+    }
+  }
+  return result;
+}
+
+/**
+ * Compresses an uploaded image file to a JPEG data URL well under Firestore's 1 MB document limit.
  */
 export function compressImageToDataUrl(
   file: File,
@@ -57,26 +122,19 @@ export function compressImageToDataUrl(
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Failed to read image file.'));
-    reader.onload = () => {
+    reader.onload = async () => {
       const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-      const img = new Image();
-      img.onerror = () => resolve(dataUrl);
-      img.onload = () => {
-        const scale = Math.min(1, maxWidth / img.width);
-        const width = Math.max(1, Math.round(img.width * scale));
-        const height = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(dataUrl);
+      try {
+        const img = await loadImage(dataUrl);
+        const firstPass = renderCompressed(img, maxWidth, quality);
+        if (firstPass.length <= MAX_FIRESTORE_PHOTO_BYTES) {
+          resolve(firstPass);
           return;
         }
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
-      };
-      img.src = dataUrl;
+        resolve(await compressDataUrlForFirestore(firstPass));
+      } catch {
+        resolve(dataUrl);
+      }
     };
     reader.readAsDataURL(file);
   });

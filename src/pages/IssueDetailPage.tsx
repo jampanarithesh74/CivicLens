@@ -19,7 +19,7 @@ import { IssueImage } from '../components/ui/IssueImage';
 import { IssueMap } from '../components/issues/IssueMap';
 import { ResolveIssueModal } from '../components/issues/ResolveIssueModal';
 import { ComplaintDraftModal } from '../components/issues/ComplaintDraftModal';
-import { EmptyState } from '../components/ui/StateViews';
+import { EmptyState, LoadingSkeleton } from '../components/ui/StateViews';
 
 const TIMELINE_STEPS: Array<{ key: IssueStatus; title: string; subtitle: string }> = [
   { key: IssueStatus.PENDING, title: 'Reported', subtitle: 'Logged & awaiting review' },
@@ -38,6 +38,7 @@ export const IssueDetailPage: React.FC = () => {
   const navigate = useNavigate();
   const {
     getIssueById,
+    isLoading,
     toggleUpvote,
     updateIssueStatus,
     reopenIssue,
@@ -59,6 +60,21 @@ export const IssueDetailPage: React.FC = () => {
   const userName = isAdmin ? 'Administrator' : storedUserName || 'Citizen';
   const userSubtitle = isAdmin ? 'Admin Console' : 'Citizen Profile';
 
+  if (isLoading && !issue) {
+    return (
+      <DashboardLayout
+        portalLabel={portalLabel}
+        breadcrumb={`CivicLens / Issues / ${id || 'Loading'}`}
+        pageTitle="Loading Issue..."
+        navItems={navItems}
+        userName={userName}
+        userSubtitle={userSubtitle}
+      >
+        <LoadingSkeleton rows={5} />
+      </DashboardLayout>
+    );
+  }
+
   if (!issue) {
     return (
       <DashboardLayout
@@ -71,7 +87,7 @@ export const IssueDetailPage: React.FC = () => {
       >
         <EmptyState
           title="Issue record not found"
-          description="This complaint ID could not be located in the local issue store."
+          description="This complaint ID could not be located in Cloud Firestore."
           actionLabel="Back to Explore"
           onAction={() => navigate('/citizen/explore')}
         />
@@ -81,7 +97,7 @@ export const IssueDetailPage: React.FC = () => {
 
   const currentStepIdx = getStepIndex(issue.status);
 
-  const handleStatusSelect = (nextStatus: IssueStatus) => {
+  const handleStatusSelect = async (nextStatus: IssueStatus) => {
     setFeedback('');
     if (nextStatus === issue.status) return;
 
@@ -90,7 +106,7 @@ export const IssueDetailPage: React.FC = () => {
       return;
     }
 
-    const result = updateIssueStatus(issue.id, nextStatus);
+    const result = await updateIssueStatus(issue.id, nextStatus);
     if (result.ok) {
       setFeedback(`Status updated to ${nextStatus}.`);
     } else if (result.error) {
@@ -98,20 +114,22 @@ export const IssueDetailPage: React.FC = () => {
     }
   };
 
-  const handleConfirmResolution = (afterImageUrl: string, note: string) => {
-    const result = updateIssueStatus(issue.id, IssueStatus.RESOLVED, {
+  const handleConfirmResolution = async (afterImageUrl: string, note: string) => {
+    const result = await updateIssueStatus(issue.id, IssueStatus.RESOLVED, {
       afterImageUrl,
       note,
     });
     if (result.ok) {
       setShowResolveModal(false);
       setFeedback('Issue marked Resolved with after photo.');
+    } else if (result.error) {
+      setFeedback(result.error);
     }
   };
 
-  const handleReopenSubmit = (event: React.FormEvent) => {
+  const handleReopenSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    reopenIssue(issue.id, reopenReason);
+    await reopenIssue(issue.id, reopenReason);
     setReopenReason('');
     setShowReopenForm(false);
     setFeedback('Issue reopened and returned to Pending review.');
@@ -396,10 +414,10 @@ export const IssueDetailPage: React.FC = () => {
 
         {/* Evidence Photos & Map */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <Card padding="md" className={issue.status === IssueStatus.RESOLVED && issue.afterImageUrl ? 'lg:col-span-7' : 'lg:col-span-6'}>
+          <Card padding="md" className={issue.status === IssueStatus.RESOLVED && (issue.afterImageUrl || issue.hasAfterPhoto) ? 'lg:col-span-7' : 'lg:col-span-6'}>
             <div className="mb-4 flex items-center justify-between gap-2">
               <h3 className="font-display text-base font-semibold text-[#0B1B3B]">
-                {issue.status === IssueStatus.RESOLVED && issue.afterImageUrl
+                {issue.status === IssueStatus.RESOLVED && (issue.afterImageUrl || issue.hasAfterPhoto)
                   ? 'Before & After Evidence'
                   : 'Submitted Photo Evidence'}
               </h3>
@@ -411,7 +429,7 @@ export const IssueDetailPage: React.FC = () => {
               </Link>
             </div>
 
-            {issue.status === IssueStatus.RESOLVED && issue.afterImageUrl ? (
+            {issue.status === IssueStatus.RESOLVED && (issue.afterImageUrl || issue.hasAfterPhoto) ? (
               <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
@@ -420,6 +438,9 @@ export const IssueDetailPage: React.FC = () => {
                       <IssueImage
                         src={issue.imageUrl}
                         alt={`Before repair photo: ${issue.title}`}
+                        issueId={issue.id}
+                        photoKind="before"
+                        shouldFetch={Boolean(issue.hasBeforePhoto && !issue.imageUrl)}
                         className="w-full h-full"
                       />
                     </div>
@@ -428,8 +449,11 @@ export const IssueDetailPage: React.FC = () => {
                     <p className="text-xs font-medium text-emerald-800 mb-2">After (Resolved)</p>
                     <div className="aspect-[4/3] rounded-lg overflow-hidden border border-emerald-300 bg-slate-100">
                       <IssueImage
-                        src={issue.afterImageUrl}
+                        src={issue.afterImageUrl || ''}
                         alt={`After repair photo: ${issue.title}`}
+                        issueId={issue.id}
+                        photoKind="after"
+                        shouldFetch={Boolean(issue.hasAfterPhoto && !issue.afterImageUrl)}
                         className="w-full h-full"
                       />
                     </div>
@@ -447,6 +471,9 @@ export const IssueDetailPage: React.FC = () => {
                 <IssueImage
                   src={issue.imageUrl}
                   alt={issue.title}
+                  issueId={issue.id}
+                  photoKind="before"
+                  shouldFetch={Boolean(issue.hasBeforePhoto && !issue.imageUrl)}
                   className="w-full h-full"
                 />
                 <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/45 to-transparent px-3.5 py-2.5 text-[11px] font-mono text-white">
@@ -462,7 +489,7 @@ export const IssueDetailPage: React.FC = () => {
             )}
           </Card>
 
-          <Card padding="md" className={issue.status === IssueStatus.RESOLVED && issue.afterImageUrl ? 'lg:col-span-5' : 'lg:col-span-6'}>
+          <Card padding="md" className={issue.status === IssueStatus.RESOLVED && (issue.afterImageUrl || issue.hasAfterPhoto) ? 'lg:col-span-5' : 'lg:col-span-6'}>
             <div className="mb-4">
               <h3 className="font-display text-base font-semibold text-[#0B1B3B]">
                 Issue Location

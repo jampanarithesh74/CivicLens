@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { LogOut, Menu, X } from 'lucide-react';
 import { Logo } from '../ui/Logo';
+import { SyncStatusBanner } from '../ui/SyncStatusBanner';
 import { MobileBottomNav } from './MobileBottomNav';
 
 export interface SidebarNavItem {
@@ -159,6 +160,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         </header>
 
         <main className="flex-1 p-3.5 sm:p-6 lg:p-8 pb-[calc(88px+env(safe-area-inset-bottom))] lg:pb-8 max-w-7xl w-full mx-auto min-w-0">
+          <SyncStatusBanner className="mb-5" />
           {children}
         </main>
       </div>

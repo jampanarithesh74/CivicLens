@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { IssuesProvider } from './context/IssuesContext';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
@@ -30,21 +31,23 @@ const ScrollToTop: React.FC = () => {
 
 export default function App() {
   return (
-    <IssuesProvider>
-      <BrowserRouter>
-        <ScrollToTop />
-        <Routes>
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route path="/citizen" element={<CitizenDashboardPage />} />
-          <Route path="/citizen/report" element={<ReportIssuePage />} />
-          <Route path="/citizen/explore" element={<ExploreIssuesPage />} />
-          <Route path="/admin" element={<AdminDashboardPage />} />
-          <Route path="/issues/:id" element={<IssueDetailPage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
-      </BrowserRouter>
-    </IssuesProvider>
+    <ErrorBoundary>
+      <IssuesProvider>
+        <BrowserRouter>
+          <ScrollToTop />
+          <Routes>
+            <Route path="/" element={<LandingPage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route path="/citizen" element={<CitizenDashboardPage />} />
+            <Route path="/citizen/report" element={<ReportIssuePage />} />
+            <Route path="/citizen/explore" element={<ExploreIssuesPage />} />
+            <Route path="/admin" element={<AdminDashboardPage />} />
+            <Route path="/issues/:id" element={<IssueDetailPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </BrowserRouter>
+      </IssuesProvider>
+    </ErrorBoundary>
   );
 }
