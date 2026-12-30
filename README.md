@@ -6,6 +6,10 @@ CivicLens is a full-stack civic issue reporting and tracking web app that helps 
 
 **Live App:** https://civiclens-khaki-psi.vercel.app/
 
+## Screenshots
+
+No screenshots are committed yet. Add real captures from the live site (for example, `docs/screenshots/landing.png`, `docs/screenshots/report-issue.png`, `docs/screenshots/explore-map.png`, `docs/screenshots/admin-dashboard.png`, and `docs/screenshots/issue-detail.png`) and embed them here before final submission.
+
 ---
 
 ## Problem
@@ -73,7 +77,7 @@ When a citizen clicks to analyze a photo on `/citizen/report`, the browser sends
 - **Backend / API:** Vercel Serverless Functions (`api/analyze-issue.ts`, `api/firebase-config.ts`) and Express (`server.ts`) for local development
 - **AI:** `@google/genai` (Interactions API, `gemini-helium`)
 - **Auth & Database:** Firebase Authentication (Anonymous + Email/Password) & Cloud Firestore (project database `(default)`)
-- **Tooling:** ESLint + `@firebase/eslint-plugin-security-rules`, `tsc --noEmit`
+- **Tooling:** Vitest, ESLint + `@firebase/eslint-plugin-security-rules`, `tsc --noEmit`
 
 ---
 
@@ -102,6 +106,54 @@ flowchart LR
 - `issues/{issueId}/upvotes/{uid}` and `users/{uid}/upvotes/{issueId}` — Synchronized upvote uniqueness markers.
 - `users/{uid}` — Private user profile (`fullName`, `phone`, `email`, owner-only access).
 - `admins/{uid}` — Console/Admin-SDK-managed allowlist granting admin privileges.
+
+---
+
+## Folder Structure
+
+```text
+.
+├── api/
+│   ├── analyze-issue.ts        # Vercel serverless Gemini photo analysis endpoint
+│   └── firebase-config.ts      # Public Firebase web config runtime endpoint
+├── src/
+│   ├── __tests__/
+│   │   └── civicLogic.test.ts  # Vitest tests for routing, 50 m duplicates & validation
+│   ├── assets/images/          # Bundled landing/category imagery
+│   ├── components/
+│   │   ├── auth/               # RequireAdmin route guard
+│   │   ├── issues/             # Camera modal, complaint draft, map, resolve modal, cards, charts
+│   │   ├── layout/             # Public header/footer, dashboard shell, mobile bottom nav
+│   │   └── ui/                 # Badges, buttons, cards, error boundary, sync banner, state views
+│   ├── config/
+│   │   └── departments.ts      # In-app category → department routing helpers
+│   ├── context/
+│   │   └── IssuesContext.tsx   # Auth state, Firestore listeners & atomic mutations
+│   ├── data/                   # Category catalog & navigation links
+│   ├── hooks/
+│   │   └── useUserLocation.ts  # Browser geolocation hook
+│   ├── lib/
+│   │   └── firebase.ts         # Firebase initialization & error formatting
+│   ├── pages/                  # Route pages (Landing, Login, Register, Citizen, Report, Explore, Admin, IssueDetail, NotFound)
+│   ├── types/
+│   │   └── civic.ts            # Shared TypeScript enums & interfaces
+│   ├── utils/
+│   │   ├── authErrors.ts       # Firebase Auth error mapping
+│   │   ├── geo.ts              # Haversine distance, duplicate check & image compression
+│   │   └── validation.ts       # Report form validation aligned with firestore.rules
+│   ├── App.tsx                 # Route definitions
+│   ├── index.css               # Tailwind CSS v4 entry
+│   └── main.tsx                # React mount
+├── .env.example                # Blank environment variable template
+├── eslint.config.js            # Firestore rules ESLint config
+├── firebase-blueprint.json     # Firestore data blueprint
+├── firestore.rules             # Cloud Firestore security rules
+├── LICENSE                     # MIT License
+├── security_spec.md            # Security invariants & test scenarios
+├── server.ts                   # Express + Vite local development server
+├── vercel.json                 # Vercel SPA rewrites & function timeout
+└── vite.config.ts              # Vite build configuration
+```
 
 ---
 
@@ -164,6 +216,7 @@ Copy `.env.example` to `.env` (never commit `.env`) and fill in your values:
 ```bash
 npm install          # Install dependencies
 npm run dev          # Start Express + Vite dev server on port 3000
+npm test             # Run Vitest unit tests
 npm run lint         # Type-check with tsc --noEmit
 npm run build        # Production build to dist/
 npx eslint firestore.rules   # Lint Firestore security rules
@@ -202,3 +255,9 @@ The repo includes `vercel.json` configured for SPA rewrites and the `api/analyze
 - Add pagination/cursor queries beyond the 150-issue live feed cap.
 - Integrate verified municipal webhook/email dispatch and status-change notifications.
 - Add automated end-to-end tests covering auth, reporting, duplicate detection, and Firestore security rules via the Firebase Emulator Suite.
+
+---
+
+## License
+
+This project is licensed under the [MIT License](./LICENSE).

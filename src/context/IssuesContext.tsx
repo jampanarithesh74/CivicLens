@@ -60,10 +60,10 @@ import {
 import { formatAuthError, isAuthSetupError } from '../utils/authErrors';
 import {
   compressDataUrlForFirestore,
+  findClosestDuplicateIssue,
   formatCoordinates,
   formatReadableDate,
   formatReadableTimestamp,
-  getDistanceMeters,
 } from '../utils/geo';
 
 // Local UI preferences only (no roles, user PII, or issues stored in localStorage).
@@ -1594,29 +1594,14 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [rawIssues],
   );
 
+  // Checks open issues in the same category within maxDistanceMeters (50 m default).
   const findNearbyDuplicate = useCallback(
     (
       category: IssueCategory,
       lat: number,
       lng: number,
       maxDistanceMeters = 50,
-    ): DuplicateMatch | null => {
-      let closest: DuplicateMatch | null = null;
-
-      for (const issue of issues) {
-        if (issue.category !== category) continue;
-        if (issue.status === IssueStatus.RESOLVED) continue;
-
-        const distance = getDistanceMeters(lat, lng, issue.lat, issue.lng);
-        if (distance <= maxDistanceMeters) {
-          if (!closest || distance < closest.distanceMeters) {
-            closest = { issue, distanceMeters: distance };
-          }
-        }
-      }
-
-      return closest;
-    },
+    ): DuplicateMatch | null => findClosestDuplicateIssue(issues, category, lat, lng, maxDistanceMeters),
     [issues],
   );
 

@@ -24,6 +24,38 @@ export function getDistanceMeters(
   return Math.round(earthRadiusMeters * c);
 }
 
+export interface DuplicateCandidate {
+  category: string;
+  status: string;
+  lat: number;
+  lng: number;
+}
+
+/**
+ * Finds the closest non-resolved issue matching the same category within maxDistanceMeters (default 50 m).
+ */
+export function findClosestDuplicateIssue<T extends DuplicateCandidate>(
+  issues: T[],
+  category: string,
+  lat: number,
+  lng: number,
+  maxDistanceMeters = 50,
+): { issue: T; distanceMeters: number } | null {
+  let closest: { issue: T; distanceMeters: number } | null = null;
+
+  for (const issue of issues) {
+    if (issue.category !== category) continue;
+    if (issue.status === 'Resolved') continue;
+
+    const distance = getDistanceMeters(lat, lng, issue.lat, issue.lng);
+    if (distance <= maxDistanceMeters && (!closest || distance < closest.distanceMeters)) {
+      closest = { issue, distanceMeters: distance };
+    }
+  }
+
+  return closest;
+}
+
 export function formatCoordinates(lat: number, lng: number): string {
   return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
 }
@@ -62,6 +94,7 @@ function renderCompressed(
   maxWidth: number,
   quality: number,
 ): string {
+  // Never upscale small images; preserve aspect ratio and clamp to >= 1 px.
   const scale = Math.min(1, maxWidth / Math.max(1, img.width));
   const width = Math.max(1, Math.round(img.width * scale));
   const height = Math.max(1, Math.round(img.height * scale));

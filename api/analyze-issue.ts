@@ -130,6 +130,7 @@ function parseBody(body: unknown): Record<string, unknown> {
   return typeof body === 'object' ? (body as Record<string, unknown>) : {};
 }
 
+// Interactions responses may surface text either directly on output_text or nested inside model_output steps.
 function extractOutputText(interaction: {
   output_text?: string;
   steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
@@ -151,6 +152,7 @@ function extractOutputText(interaction: {
   return combined.trim();
 }
 
+// Strip optional ```json markdown fences before parsing structured model output.
 function parseJsonResponse(text: string): unknown {
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
   const candidate = fenced ? fenced[1].trim() : text.trim();
