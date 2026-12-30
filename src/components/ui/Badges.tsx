@@ -19,6 +19,10 @@ const statusStyles: Record<IssueStatus, { text: string; bg: string; marker: stri
   },
 };
 
+export function formatStatusLabel(status: IssueStatus): string {
+  return status === IssueStatus.RESOLVED ? 'Completed' : status;
+}
+
 export const StatusBadge: React.FC<{ status: IssueStatus }> = ({ status }) => {
   const style = statusStyles[status];
   return (
@@ -26,7 +30,7 @@ export const StatusBadge: React.FC<{ status: IssueStatus }> = ({ status }) => {
       className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium whitespace-nowrap shrink-0 ${style.bg} ${style.text}`}
     >
       <span className={`w-1.5 h-1.5 rounded-[1px] ${style.marker}`} aria-hidden="true" />
-      {status}
+      {formatStatusLabel(status)}
     </span>
   );
 };

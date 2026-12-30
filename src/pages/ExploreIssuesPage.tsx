@@ -10,6 +10,7 @@ import { Button, ButtonLink } from '../components/ui/Button';
 import { IssueCard } from '../components/issues/IssueCard';
 import { IssueMap } from '../components/issues/IssueMap';
 import { EmptyState, LoadingSkeleton } from '../components/ui/StateViews';
+import { formatStatusLabel } from '../components/ui/Badges';
 
 const ALL = 'All';
 
@@ -175,7 +176,7 @@ export const ExploreIssuesPage: React.FC = () => {
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                   }`}
                 >
-                  {st}
+                  {st === ALL ? ALL : formatStatusLabel(st as IssueStatus)}
                 </button>
               );
             })}

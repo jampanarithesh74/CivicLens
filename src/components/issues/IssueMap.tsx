@@ -7,7 +7,7 @@ import { DEFAULT_MAP_CENTER } from '../../data/catalog';
 const STATUS_PIN_COLORS: Record<IssueStatus, { fill: string; stroke: string; label: string }> = {
   [IssueStatus.PENDING]: { fill: '#DC2626', stroke: '#7F1D1D', label: 'Pending' },
   [IssueStatus.IN_PROGRESS]: { fill: '#EAB308', stroke: '#854D0E', label: 'In Progress' },
-  [IssueStatus.RESOLVED]: { fill: '#16A34A', stroke: '#14532D', label: 'Resolved' },
+  [IssueStatus.RESOLVED]: { fill: '#16A34A', stroke: '#14532D', label: 'Completed' },
 };
 
 function createPinIcon(fill: string, stroke: string, size = 30): L.DivIcon {
@@ -259,7 +259,7 @@ export const IssueMap: React.FC<IssueMapProps> = ({
             </span>
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
               <span className="w-2.5 h-2.5 rounded-full bg-[#16A34A]" aria-hidden="true" />
-              Resolved
+              Completed
             </span>
             {selectable && (
               <span className="inline-flex items-center gap-1.5 whitespace-nowrap">

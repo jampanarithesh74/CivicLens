@@ -66,7 +66,7 @@ export const CitizenDashboardPage: React.FC = () => {
           </h2>
           <p className="mt-1.5 text-sm text-slate-600 max-w-xl leading-relaxed">
             Submit local infrastructure problems, track resolution timelines, upvote nearby
-            reports, or reopen resolved issues if repairs remain incomplete.
+            reports, or reopen completed issues if repairs remain incomplete.
           </p>
         </div>
 
@@ -117,7 +117,7 @@ export const CitizenDashboardPage: React.FC = () => {
           accent="blue"
         />
         <MetricCard
-          label="Resolved"
+          label="Completed"
           value={counts.resolved}
           helper="Completed with photo"
           accent="emerald"

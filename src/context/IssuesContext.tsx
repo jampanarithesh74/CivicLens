@@ -1303,7 +1303,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       ) {
         return {
           ok: false,
-          error: 'An "after" photo is required before marking an issue as Resolved.',
+          error: 'An "after" photo is required before marking an issue as Completed.',
         };
       }
 
@@ -1314,15 +1314,20 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const newEvent: TimelineEvent = {
         id: `ev-${id}-${Date.now()}`,
         status: nextStatus,
-        label: nextStatus,
+        label:
+          nextStatus === IssueStatus.IN_PROGRESS
+            ? 'Reviewed & Assigned'
+            : nextStatus === IssueStatus.RESOLVED
+              ? 'Completed'
+              : nextStatus,
         timestamp,
         actor: options?.actor || 'Administrator',
         note:
           options?.note?.trim() ||
           (nextStatus === IssueStatus.IN_PROGRESS
-            ? 'Issue assigned for inspection and repair.'
+            ? `Reviewed and assigned to ${target.department} for inspection and repair.`
             : nextStatus === IssueStatus.RESOLVED
-              ? 'Resolution verified with after photo.'
+              ? 'Completed and verified with evidence photo.'
               : 'Status returned to pending review.'),
       };
 
@@ -1537,7 +1542,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
       if (target.status !== IssueStatus.RESOLVED) {
-        return { ok: false, error: 'Only resolved issues can be reopened.' };
+        return { ok: false, error: 'Only completed issues can be reopened.' };
       }
       if (target.timeline.length >= 50) {
         return {
@@ -1558,7 +1563,7 @@ export const IssuesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         actor: 'Citizen',
         note:
           reason?.trim() ||
-          'Citizen reopened this resolved issue for further inspection.',
+          'Citizen reopened this completed issue for further inspection.',
       };
 
       const batch = writeBatch(firestoreDb);

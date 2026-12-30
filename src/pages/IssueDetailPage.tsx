@@ -32,7 +32,7 @@ const VALID_ISSUE_ID_PATTERN = /^[a-zA-Z0-9_-]{3,64}$/;
 const TIMELINE_STEPS: Array<{ key: IssueStatus; title: string; subtitle: string }> = [
   { key: IssueStatus.PENDING, title: 'Reported', subtitle: 'Logged & awaiting review' },
   { key: IssueStatus.IN_PROGRESS, title: 'In Progress', subtitle: 'Department team assigned' },
-  { key: IssueStatus.RESOLVED, title: 'Resolved', subtitle: 'Verified with after photo' },
+  { key: IssueStatus.RESOLVED, title: 'Completed', subtitle: 'Verified with evidence photo' },
 ];
 
 function getStepIndex(status: IssueStatus): number {
@@ -248,7 +248,9 @@ export const IssueDetailPage: React.FC = () => {
     try {
       const result = await updateIssueStatus(issue.id, nextStatus);
       if (result.ok) {
-        setFeedback({ type: 'success', message: `Status updated to ${nextStatus}.` });
+        const label =
+          nextStatus === IssueStatus.IN_PROGRESS ? 'In Progress (Assigned)' : nextStatus;
+        setFeedback({ type: 'success', message: `Status updated to ${label}.` });
       } else if (result.error) {
         setFeedback({ type: 'error', message: result.error });
       }
@@ -266,7 +268,7 @@ export const IssueDetailPage: React.FC = () => {
       });
       if (result.ok) {
         setShowResolveModal(false);
-        setFeedback({ type: 'success', message: 'Issue marked Resolved with after photo.' });
+        setFeedback({ type: 'success', message: 'Issue marked Completed with evidence photo.' });
       }
       return result;
     } finally {
@@ -440,7 +442,7 @@ export const IssueDetailPage: React.FC = () => {
               className="mt-5 pt-5 border-t border-slate-200 space-y-3 max-w-xl"
             >
               <label htmlFor="reopen-reason" className="block text-sm font-medium text-[#0B1B3B]">
-                Why should this resolved issue be reopened?
+                Why should this completed issue be reopened?
               </label>
               <textarea
                 id="reopen-reason"
@@ -473,9 +475,9 @@ export const IssueDetailPage: React.FC = () => {
             <div className="mt-5 pt-5 border-t border-slate-100 flex flex-col gap-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <p className="text-xs font-semibold text-[#0B1B3B]">Admin Status Controls</p>
+                  <p className="text-xs font-semibold text-[#0B1B3B]">Admin Review &amp; Progress Controls</p>
                   <p className="text-xs text-slate-500">
-                    Use the workflow action below to progress this report. Marking Resolved requires an after photo.
+                    Click <strong>Review &amp; Assign</strong> to assign this report, then <strong>Mark as Completed</strong> with an evidence photo when finished.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
@@ -493,7 +495,7 @@ export const IssueDetailPage: React.FC = () => {
                       ) : (
                         <Play className="w-3.5 h-3.5" />
                       )}
-                      Start Progress
+                      Review &amp; Assign
                     </Button>
                   )}
                   {issue.status === IssueStatus.IN_PROGRESS && (
@@ -504,12 +506,18 @@ export const IssueDetailPage: React.FC = () => {
                       className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-lg text-xs font-medium bg-emerald-600 text-white hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      Mark Resolved
+                      Mark as Completed
                     </button>
                   )}
                   <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg w-full sm:w-auto">
                     {[IssueStatus.PENDING, IssueStatus.IN_PROGRESS, IssueStatus.RESOLVED].map((status) => {
                       const active = issue.status === status;
+                      const label =
+                        status === IssueStatus.IN_PROGRESS
+                          ? 'Assigned'
+                          : status === IssueStatus.RESOLVED
+                            ? 'Completed'
+                            : 'Pending';
                       return (
                         <button
                           key={status}
@@ -522,7 +530,7 @@ export const IssueDetailPage: React.FC = () => {
                               : 'text-slate-600 hover:text-[#0B1B3B]'
                           }`}
                         >
-                          {status}
+                          {label}
                         </button>
                       );
                     })}
@@ -572,7 +580,7 @@ export const IssueDetailPage: React.FC = () => {
               Resolution Timeline
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Reported &gt; In Progress &gt; Resolved
+              Reported &gt; In Progress &gt; Completed
             </p>
           </div>
 
@@ -633,7 +641,9 @@ export const IssueDetailPage: React.FC = () => {
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                      <span className="font-semibold text-[#0B1B3B]">{event.label}</span>
+                      <span className="font-semibold text-[#0B1B3B]">
+                        {event.label === 'Resolved' ? 'Completed' : event.label}
+                      </span>
                       <span className="text-xs text-slate-500">{event.actor}</span>
                       <span className="text-xs text-slate-400 font-mono tabular-nums">
                         {event.timestamp}
@@ -683,7 +693,7 @@ export const IssueDetailPage: React.FC = () => {
                     </div>
                   </div>
                   <div>
-                    <p className="text-xs font-medium text-emerald-800 mb-2">After (Resolved)</p>
+                    <p className="text-xs font-medium text-emerald-800 mb-2">After (Completed)</p>
                     <div className="aspect-[4/3] rounded-lg overflow-hidden border border-emerald-300 bg-slate-100">
                       <IssueImage
                         src={issue.afterImageUrl || ''}

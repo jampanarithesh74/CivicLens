@@ -62,7 +62,7 @@ export const ResolveIssueModal: React.FC<ResolveIssueModalProps> = ({
     event.preventDefault();
     if (submitting) return;
     if (!afterImageUrl) {
-      setError('An "after" photo is required to mark this issue as Resolved.');
+      setError('An "after" photo is required to mark this issue as Completed.');
       return;
     }
     setError('');
@@ -70,13 +70,13 @@ export const ResolveIssueModal: React.FC<ResolveIssueModalProps> = ({
     try {
       const result = await onConfirm(afterImageUrl, note.slice(0, RESOLUTION_NOTE_MAX));
       if (result && !result.ok) {
-        setError(result.error || 'Could not mark this issue as Resolved. Please try again.');
+        setError(result.error || 'Could not mark this issue as Completed. Please try again.');
       }
     } catch (err) {
       setError(
         err instanceof Error && err.message
           ? err.message
-          : 'Could not mark this issue as Resolved. Please try again.',
+          : 'Could not mark this issue as Completed. Please try again.',
       );
     } finally {
       setSubmitting(false);
@@ -98,7 +98,7 @@ export const ResolveIssueModal: React.FC<ResolveIssueModalProps> = ({
           <div className="min-w-0">
             <p className="text-xs font-mono text-slate-500">{issue.id}</p>
             <h2 id="resolve-modal-title" className="font-display text-base sm:text-lg font-semibold text-[#0B1B3B] truncate">
-              Resolve Issue with After Photo
+              Mark as Completed with Evidence Photo
             </h2>
           </div>
           <button
@@ -131,7 +131,7 @@ export const ResolveIssueModal: React.FC<ResolveIssueModalProps> = ({
             {/* After photo upload */}
             <div>
               <p className="text-xs font-medium text-slate-600 mb-2">
-                After (Required Resolution Photo)
+                After Evidence Photo (Required)
               </p>
               <input
                 ref={inputRef}
@@ -218,7 +218,7 @@ export const ResolveIssueModal: React.FC<ResolveIssueModalProps> = ({
             Cancel
           </Button>
           <Button type="submit" variant="primary" size="md" disabled={processing || submitting} className="w-full sm:w-auto">
-            {submitting ? 'Saving Resolution...' : 'Confirm Resolution'}
+            {submitting ? 'Saving...' : 'Confirm Completed'}
           </Button>
         </div>
       </form>

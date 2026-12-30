@@ -26,7 +26,7 @@ import { ResolveIssueModal } from '../components/issues/ResolveIssueModal';
 import { ComplaintDraftModal } from '../components/issues/ComplaintDraftModal';
 import { Card } from '../components/ui/Card';
 import { Button, ButtonLink } from '../components/ui/Button';
-import { SeverityIndicator, StatusBadge } from '../components/ui/Badges';
+import { formatStatusLabel, SeverityIndicator, StatusBadge } from '../components/ui/Badges';
 import { EmptyState, LoadingSkeleton } from '../components/ui/StateViews';
 
 const STATUS_TABS = ['All', ...Object.values(IssueStatus)] as const;
@@ -146,7 +146,9 @@ export const AdminDashboardPage: React.FC = () => {
     try {
       const result = await updateIssueStatus(issue.id, nextStatus);
       if (result.ok) {
-        setAdminFeedback({ type: 'success', message: `${issue.id} updated to ${nextStatus}.` });
+        const label =
+          nextStatus === IssueStatus.IN_PROGRESS ? 'In Progress (Assigned)' : nextStatus;
+        setAdminFeedback({ type: 'success', message: `${issue.id} updated to ${label}.` });
       } else if (result.error) {
         setAdminFeedback({ type: 'error', message: result.error });
       }
@@ -167,7 +169,7 @@ export const AdminDashboardPage: React.FC = () => {
       if (result.ok) {
         setAdminFeedback({
           type: 'success',
-          message: `${targetId} marked Resolved with after photo.`,
+          message: `${targetId} marked Completed with evidence photo.`,
         });
         setResolvingIssue(null);
       }
@@ -374,7 +376,7 @@ export const AdminDashboardPage: React.FC = () => {
           accent="blue"
         />
         <MetricCard
-          label="Resolved"
+          label="Completed"
           value={metrics.resolved}
           helper={
             metrics.total === 0
@@ -457,7 +459,7 @@ export const AdminDashboardPage: React.FC = () => {
                   Recent Complaints
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Filter by status or department. Reassign departments or update status below; choosing Resolved requires uploading an after photo.
+                  Click <strong>Review &amp; Assign</strong> on pending reports to start work, then <strong>Mark as Completed</strong> with an evidence photo when finished.
                 </p>
               </div>
 
@@ -475,7 +477,7 @@ export const AdminDashboardPage: React.FC = () => {
                           : 'text-slate-600 hover:text-[#0B1B3B]'
                       }`}
                     >
-                      {tab}
+                      {tab === 'All' ? 'All' : formatStatusLabel(tab as IssueStatus)}
                     </button>
                   );
                 })}
@@ -570,7 +572,7 @@ export const AdminDashboardPage: React.FC = () => {
                           ) : (
                             <Play className="w-4 h-4" />
                           )}
-                          Start Progress
+                          Review &amp; Assign
                         </Button>
                       )}
                       {issue.status === IssueStatus.IN_PROGRESS && (
@@ -581,7 +583,7 @@ export const AdminDashboardPage: React.FC = () => {
                           className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-lg text-sm font-medium bg-emerald-600 text-white hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
                         >
                           <CheckCircle2 className="w-4 h-4" />
-                          Mark Resolved
+                          Mark as Completed
                         </button>
                       )}
                       <div>
@@ -624,8 +626,8 @@ export const AdminDashboardPage: React.FC = () => {
                           className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm font-medium text-[#0B1B3B] focus:outline-none focus:ring-2 focus:ring-[#2563EB] disabled:opacity-60"
                         >
                           <option value={IssueStatus.PENDING}>Pending</option>
-                          <option value={IssueStatus.IN_PROGRESS}>In Progress</option>
-                          <option value={IssueStatus.RESOLVED}>Resolved (after photo)</option>
+                          <option value={IssueStatus.IN_PROGRESS}>In Progress (Assigned)</option>
+                          <option value={IssueStatus.RESOLVED}>Completed (evidence photo)</option>
                         </select>
                       </div>
                       <div className="grid grid-cols-2 gap-2">
@@ -649,51 +651,105 @@ export const AdminDashboardPage: React.FC = () => {
                 ))}
               </div>
 
-              {/* Desktop table layout */}
+              {/* Desktop table layout — keeps Action & Department visible without horizontal scroll */}
               <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-left border-collapse min-w-[1040px]">
+                <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="bg-[#F8FAFC] border-b border-slate-200 text-xs font-medium text-slate-500">
-                      <th className="py-3 px-6">ID</th>
-                      <th className="py-3 px-4">Issue</th>
-                      <th className="py-3 px-4">Department</th>
-                      <th className="py-3 px-4">Category</th>
-                      <th className="py-3 px-4">Severity</th>
-                      <th className="py-3 px-4">Status</th>
-                      <th className="py-3 px-4">Update Status</th>
-                      <th className="py-3 px-4">Complaint</th>
-                      <th className="py-3 px-6 text-right">Upvotes</th>
+                      <th className="py-3 pl-6 pr-3">Issue</th>
+                      <th className="py-3 px-3">Status</th>
+                      <th className="py-3 px-3">Next Step</th>
+                      <th className="py-3 px-3">Department</th>
+                      <th className="py-3 pl-3 pr-6 text-right">More</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm">
                     {tableRows.map((issue) => (
-                      <tr key={issue.id} className="hover:bg-[#F8FAFC] transition-colors">
-                        <td className="py-3.5 px-6 font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                      <tr key={issue.id} className="hover:bg-[#F8FAFC] transition-colors align-top">
+                        <td className="py-3.5 pl-6 pr-3 min-w-[210px] max-w-[300px]">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] mb-0.5">
+                            <Link
+                              to={`/issues/${issue.id}`}
+                              className="font-mono text-[#2563EB] hover:underline font-semibold tabular-nums"
+                            >
+                              {issue.id}
+                            </Link>
+                            <span className="text-slate-400">·</span>
+                            <span className="text-slate-600">{issue.category}</span>
+                            <span className="text-slate-400">·</span>
+                            <SeverityIndicator severity={issue.severity} />
+                          </div>
                           <Link
                             to={`/issues/${issue.id}`}
-                            className="text-[#2563EB] hover:underline font-medium"
-                          >
-                            {issue.id}
-                          </Link>
-                        </td>
-                        <td className="py-3.5 px-4 max-w-[230px]">
-                          <Link
-                            to={`/issues/${issue.id}`}
-                            className="font-medium text-[#0B1B3B] hover:text-[#2563EB] truncate block"
+                            className="font-medium text-[#0B1B3B] hover:text-[#2563EB] line-clamp-1 block"
                           >
                             {issue.title}
                           </Link>
-                          <p className="text-xs text-slate-500 truncate">{issue.location}</p>
+                          <p className="text-xs text-slate-500 truncate">
+                            {issue.location} · <span className="font-mono tabular-nums">{issue.upvotes} {issue.upvotes === 1 ? 'upvote' : 'upvotes'}</span>
+                          </p>
                         </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap">
+                        <td className="py-3.5 px-3 whitespace-nowrap">
+                          <StatusBadge status={issue.status} />
+                        </td>
+                        <td className="py-3.5 px-3 whitespace-nowrap">
+                          <div className="flex flex-col gap-1.5 items-start">
+                            {issue.status === IssueStatus.PENDING && (
+                              <Button
+                                type="button"
+                                variant="primary"
+                                size="sm"
+                                disabled={updatingIssueId === issue.id}
+                                onClick={() => void handleStatusChange(issue, IssueStatus.IN_PROGRESS)}
+                                className="whitespace-nowrap"
+                              >
+                                {updatingIssueId === issue.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Play className="w-3.5 h-3.5" />
+                                )}
+                                Review &amp; Assign
+                              </Button>
+                            )}
+                            {issue.status === IssueStatus.IN_PROGRESS && (
+                              <button
+                                type="button"
+                                disabled={updatingIssueId === issue.id}
+                                onClick={() => setResolvingIssue(issue)}
+                                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 rounded-lg text-xs font-medium bg-emerald-600 text-white hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Mark as Completed
+                              </button>
+                            )}
+                            <label htmlFor={`status-${issue.id}`} className="sr-only">
+                              Change status for {issue.id}
+                            </label>
+                            <select
+                              id={`status-${issue.id}`}
+                              value={issue.status}
+                              disabled={updatingIssueId === issue.id}
+                              onChange={(e) =>
+                                void handleStatusChange(issue, e.target.value as IssueStatus)
+                              }
+                              className="h-8 px-2 rounded-md border border-slate-300 bg-white text-[11px] font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#2563EB] disabled:opacity-60"
+                            >
+                              <option value={IssueStatus.PENDING}>Pending</option>
+                              <option value={IssueStatus.IN_PROGRESS}>In Progress (Assigned)</option>
+                              <option value={IssueStatus.RESOLVED}>Completed (evidence photo)</option>
+                            </select>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-3 whitespace-nowrap">
                           <label htmlFor={`dept-${issue.id}`} className="sr-only">
                             Reassign department for {issue.id}
                           </label>
                           <select
                             id={`dept-${issue.id}`}
                             value={issue.department}
+                            disabled={updatingIssueId === issue.id}
                             onChange={(e) => void handleDepartmentChange(issue, e.target.value)}
-                            className="h-9 px-2.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-[#0891B2] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                            className="h-9 max-w-[190px] px-2.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-[#0891B2] focus:outline-none focus:ring-2 focus:ring-[#2563EB] disabled:opacity-60"
                           >
                             {departmentOptions
                               .filter((d) => d !== 'All')
@@ -704,75 +760,23 @@ export const AdminDashboardPage: React.FC = () => {
                               ))}
                           </select>
                         </td>
-                        <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
-                          {issue.category}
-                        </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <SeverityIndicator severity={issue.severity} />
-                        </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <StatusBadge status={issue.status} />
-                        </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <div className="flex items-center gap-2">
-                            {issue.status === IssueStatus.PENDING && (
-                              <Button
-                                type="button"
-                                variant="primary"
-                                size="sm"
-                                disabled={updatingIssueId === issue.id}
-                                onClick={() => void handleStatusChange(issue, IssueStatus.IN_PROGRESS)}
-                                className="h-9 px-3 text-xs whitespace-nowrap"
-                              >
-                                {updatingIssueId === issue.id ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                ) : (
-                                  <Play className="w-3.5 h-3.5" />
-                                )}
-                                Start Progress
-                              </Button>
-                            )}
-                            {issue.status === IssueStatus.IN_PROGRESS && (
-                              <button
-                                type="button"
-                                disabled={updatingIssueId === issue.id}
-                                onClick={() => setResolvingIssue(issue)}
-                                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 rounded-lg text-xs font-medium bg-emerald-600 text-white hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                Mark Resolved
-                              </button>
-                            )}
-                            <label htmlFor={`status-${issue.id}`} className="sr-only">
-                              Update status for {issue.id}
-                            </label>
-                            <select
-                              id={`status-${issue.id}`}
-                              value={issue.status}
-                              disabled={updatingIssueId === issue.id}
-                              onChange={(e) =>
-                                void handleStatusChange(issue, e.target.value as IssueStatus)
-                              }
-                              className="h-9 px-2 rounded-md border border-slate-300 bg-white text-xs font-medium text-[#0B1B3B] focus:outline-none focus:ring-2 focus:ring-[#2563EB] disabled:opacity-60"
+                        <td className="py-3.5 pl-3 pr-6 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setDraftingIssue(issue)}
+                              className="inline-flex items-center gap-1 h-9 px-2.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-[#0B1B3B] cursor-pointer"
                             >
-                              <option value={IssueStatus.PENDING}>Pending</option>
-                              <option value={IssueStatus.IN_PROGRESS}>In Progress</option>
-                              <option value={IssueStatus.RESOLVED}>Resolved (after photo)</option>
-                            </select>
+                              <Mail className="w-3.5 h-3.5 text-[#2563EB]" />
+                              Draft
+                            </button>
+                            <Link
+                              to={`/issues/${issue.id}`}
+                              className="inline-flex items-center h-9 px-2.5 rounded-md bg-[#EFF6FF] hover:bg-[#DBEAFE] text-xs font-medium text-[#1D4ED8]"
+                            >
+                              View
+                            </Link>
                           </div>
-                        </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => setDraftingIssue(issue)}
-                            className="inline-flex items-center gap-1 h-9 px-2.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-[#0B1B3B] cursor-pointer"
-                          >
-                            <Mail className="w-3.5 h-3.5 text-[#2563EB]" />
-                            Draft
-                          </button>
-                        </td>
-                        <td className="py-3.5 px-6 text-right font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
-                          {issue.upvotes}
                         </td>
                       </tr>
                     ))}

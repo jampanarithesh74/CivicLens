@@ -42,7 +42,7 @@ export const LandingPage: React.FC = () => {
     if (!userId && authReady) {
       return [
         { label: 'Issues tracked', value: '—', detail: 'Sign in to view live counts' },
-        { label: 'Resolved rate', value: '—', detail: 'Sign in to view live counts' },
+        { label: 'Completed rate', value: '—', detail: 'Sign in to view live counts' },
         { label: 'Open reports', value: '—', detail: 'Sign in to view live counts' },
         { label: 'Active districts', value: '—', detail: 'Sign in to view live counts' },
       ];
@@ -50,7 +50,7 @@ export const LandingPage: React.FC = () => {
     if (syncError && issues.length === 0) {
       return [
         { label: 'Issues tracked', value: '—', detail: 'Unable to load live counts' },
-        { label: 'Resolved rate', value: '—', detail: 'Unable to load live counts' },
+        { label: 'Completed rate', value: '—', detail: 'Unable to load live counts' },
         { label: 'Open reports', value: '—', detail: 'Unable to load live counts' },
         { label: 'Active districts', value: '—', detail: 'Unable to load live counts' },
       ];
@@ -68,7 +68,7 @@ export const LandingPage: React.FC = () => {
         detail: total === 0 ? 'No reports logged yet' : 'Across logged submissions',
       },
       {
-        label: 'Resolved rate',
+        label: 'Completed rate',
         value: resolvedPct,
         detail: total === 0 ? 'Waiting for first resolution' : `${resolved} verified with after photo`,
       },
